@@ -600,13 +600,16 @@ public:
           if (fpv.ends_with("scripts.rpa") || fpv.ends_with("script.rpyc")) {
             std::filesystem::path fp(filename);
             modDir = extractDir.filePath(QString::fromStdString(fp.parent_path().parent_path().string())).toStdString();
+          } else if (fpv.ends_with("vcmeta.json")) { // this file sits at the root folder
+            std::filesystem::path fp(filename);
+            modDir = extractDir.filePath(QString::fromStdString(fp.parent_path().string())).toStdString();
           }
           extractedFiles++;
           const int progress = extractedFiles;
           QMetaObject::invokeMethod(qApp, [self, progress]() {
             if (self) self->m_progressBar->setValue(progress);
           }, Qt::QueuedConnection);
-          }, error);
+        }, error);
         if (result != 0) {
           QMetaObject::invokeMethod(qApp, [self, fallbackRoute, error]() {
             if (!self) return;
