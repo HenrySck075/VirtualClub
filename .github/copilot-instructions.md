@@ -17,7 +17,9 @@ cmake --build build --config Release
 cmake --install build --prefix dist
 ```
 
-The project has no configured test or lint target (`CMakeLists.txt` does not define `enable_testing()`/`add_test()` or a lint target). Use the build as the primary validation check. There are no repository test commands or single-test commands to run.
+If a cross-compilation setup is needed, set up the folders as instructed at `README.md`
+
+The project contains a test configuration but not a lint.
 
 Required system dependencies are Qt 6 (Widgets, Multimedia, Svg, LinguistTools), Python development headers/interpreter, pybind11, and a C++ toolchain. Desktop Linux additionally needs pkg-config and FUSE 3; Windows needs Clang/clang-cl and WinFsp. yaml-cpp, lexbor, nlohmann/json, and cpptrace (Debug/RelWithDebInfo) are fetched by CMake. The CI workflow downloads a relocatable Qt bundle with `.github/scripts/install_qt.py` before configuring.
 
@@ -29,9 +31,9 @@ Use Clang rather than MSVC. The CI configures with `clang`/`clang++` on Linux an
 - `MainWindow` assembles the sidebar and `Router`. Screens under `src/screens/` are route-level widgets for home, installed mods, online mods, settings, mod details, and profile dialogs. `src/ui/` contains reusable widgets and navigation/transition primitives; `Router` supports fixed routes and simple `:parameter` route segments. `src/utils/` holds persistence, profile/process coordination, archive and download helpers, background loading, translation, and other shared services.
 - Configuration is split intentionally: global launcher settings use `QSettings` keys named `GSTK_*`, while profile-specific state is stored as YAML through `ProfileSettings`/`YamlSettings` using `STK_*` keys. Installed mods are persisted separately in `profiles/mods/<profile>.yaml`; profile identity also scopes the single-instance lock and local IPC.
 - `ModsIndex` is the profile-scoped catalog and installer. It reads Ren’Py metadata and archives using the embedded Python archive readers, stores mod metadata in YAML, and writes cached icons below the application data directory.
-- `SessionManager` owns active mounts and launched games. `VFSInstance`/`vfs.cpp` expose a layered virtual filesystem: writable per-mod delta data over the mod directory over the base game, with launcher patches from `assets/patches`. A mounted mod is launched with its bundled `pythonw` (or the Windows version through a translation layer) and launcher-specific environment variables such as `MVC_MOD_ID`, `MVC_APPDATA_PATH`, and optional save/developer settings.
+- `SessionManager` owns active mounts and launched games. `VFSInstance`/`src/vfs` expose a layered virtual filesystem: writable per-mod delta data over the mod directory over the base game, with launcher patches from `assets/patches`. A mounted mod is launched with its bundled `pythonw` (or the Windows version through a translation layer) and launcher-specific environment variables such as `MVC_MOD_ID`, `MVC_APPDATA_PATH`, and optional save/developer settings.
 - Runtime resources are split between compiled Qt resources in `resources/` and user-accessible files (e.g. backgrounds folder and launcher hooks/patches) in `assets/`.
-- FUSE-backed VFS code is compiled for desktop platforms. Android and Termux define conditions that leave `MVC_VFS_AVAILABLE` unset, so VFS/session behavior must remain guarded by that macro.
+- FUSE-backed VFS code is compiled for desktop Linux platforms, and WinFsp-backed for Windows. Android and Termux define conditions that leave `MVC_VFS_AVAILABLE` unset, so VFS/session behavior must remain guarded by that macro.
 
 ## Repository-specific conventions
 
@@ -39,7 +41,7 @@ Use Clang rather than MSVC. The CI configures with `clang`/`clang++` on Linux an
 - Keep settings keys in `src/consts.hpp`. Use `STK_*` for per-profile `ProfileSettings` values and `GSTK_*` for global `QSettings` values rather than inventing ad-hoc keys.
 - `YamlSettings` uses slash-delimited paths and saves automatically on destruction. When changing persisted data, account for existing YAML files and the compatibility migration logic in `main.cpp`.
 - UI text should use Qt translation (`tr()`/`QT_TR_NOOP`) and screens should register updates with `addRetranslateCallback` when text is created dynamically. Available translations are compiled from `translations/*.ts` by `qt_add_translations`.
-- Reuse shared UI helpers such as `Button`, `IconButton`, `MESWidgets`, `LucideIcons`, `GradientBackground`, and `Router` instead of duplicating styling or navigation logic. The application’s visual language is set centrally in `MESWidgets.cpp` via `setupDesignStylesheets` function and uses the Quicksand fonts bundled in `resources/`.
+- Reuse shared UI helpers such as `Button`, `IconButton`, `MESWidgets.hpp`, `LucideIcons`, `GradientBackground`, and `Router` instead of duplicating styling or navigation logic. The application’s visual language is set centrally in `MESWidgets.cpp` via `setupDesignStylesheets` function and uses the Quicksand fonts bundled in `resources/`.
 - Source discovery is CMake-based (`file(GLOB_RECURSE ... CONFIGURE_DEPENDS ...)`), so new implementation/header files under `src/` are normally picked up automatically. Qt classes using `Q_OBJECT` in implementation files requires the same explicit generated-moc include pattern already used in files such as `src/screens/OnlineModsIndex.cpp`.
 - Put """"internal"""" classes inside implementation files.
 - Preserve platform guards and path conventions when touching process/VFS code. Windows uses WinFsp and Windows file APIs; Unix desktop uses FUSE 3; Android/Termux intentionally omit the VFS library path.

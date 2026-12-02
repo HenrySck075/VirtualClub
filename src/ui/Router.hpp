@@ -19,9 +19,13 @@ class Router : public QWidget {
 public:
   explicit Router(QWidget* parent = nullptr);
 
+  /// Add a route
   void addRoute(const QString& pattern,
                 RouteFactory factory,
                 TransitionHandler transition = nullptr);
+  /// Same as addRoute, but with `factory` set to a function that returns `widget` directly
+  ///
+  /// Useful if the widget does not particularly depend on the route information
   void addFixedRoute(const QString& path,
                      QWidget* widget,
                      TransitionHandler transition = nullptr);

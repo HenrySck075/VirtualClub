@@ -16,6 +16,7 @@
 #include "utils/LucideIcons.hpp"
 #include <QHBoxLayout>
 #include <QPushButton>
+#include "ui/IconButton.hpp"
 
 class RecentModCard : public QFrame {
   Q_OBJECT
@@ -98,7 +99,17 @@ HomeScreen::HomeScreen(Router* router, QWidget* parent)
   );
   header->setStyleSheet("color: white; font-size: 25px; font-weight: bold;");
   header->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-  layout->addWidget(header);
+  auto* headerLayout = new QHBoxLayout();
+  headerLayout->addWidget(header);
+  headerLayout->addStretch();
+  auto* aboutButton = new IconButton(LucideIcons::info, this);
+  aboutButton->setToolTip(tr("About"));
+  aboutButton->setAccessibleName(tr("About"));
+  headerLayout->addWidget(aboutButton);
+  layout->addLayout(headerLayout);
+  connect(aboutButton, &QPushButton::clicked, this, [router] {
+    router->navigate("/home/about");
+  });
   auto* content = new QWidget(this);
   setupGradientWidget(content);
   layout->addWidget(content);

@@ -226,8 +226,7 @@ public:
               });
 
     if (saveFiles.empty()) {
-      auto* label = new QLabel(tr("No saves found. Remember to create some on "
-                                  "your playthroughs, it will be helpful :)"));
+      auto* label = new QLabel(tr("No saves found. Remember to create some on your playthroughs, it will be helpful :)"));
       label->setAlignment(Qt::AlignCenter);
       label->setWordWrap(true);
       auto* layout = new QVBoxLayout(this);
@@ -485,7 +484,6 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 #endif
 
   auto* content = new QWidget(this);
-  setupGradientWidget(content);
   content->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
   layout->addWidget(content);
   auto* contentLayout = new FlowLayout(content);
@@ -552,7 +550,6 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 #endif
 
   auto* content2 = new QWidget(this);
-  setupGradientWidget(content2);
   content2->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
   layout->addWidget(content2);
   auto* contentLayout2 = new QVBoxLayout(content2);

@@ -12,6 +12,7 @@
 #include "MainWindow.hpp"
 #include "consts.hpp"
 #include "screens/Home.hpp"
+#include "screens/About.hpp"
 #include "screens/GlobalSettings.hpp"
 #include "screens/ModInfo.hpp"
 #include "screens/Mods.hpp"
@@ -99,6 +100,7 @@ void MainWindow::initUI() {
 
   m_homeScreen = new HomeScreen(m_router);
   addNavigationItem(LucideIcons::house, QT_TRANSLATE_NOOP("Sidebar", "Home"), SidebarPosition::Top, "/home", m_homeScreen)->setSelected(true);
+  m_router->addFixedRoute("/home/about", new AboutScreen(m_router), std::bind(&MainWindow::routeTransitionHandler, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
   addNavigationItem(LucideIcons::library, "Mods", SidebarPosition::Top, "/mods", new ModsScreen(m_router));
   m_router->addFixedRoute("/mods/online", new OnlineModsIndexScreen(m_router), std::bind(&MainWindow::routeTransitionHandler, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
   m_router->addRoute("/mods/:id", [this](const RouteParams& params) {

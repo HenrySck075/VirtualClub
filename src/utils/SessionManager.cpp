@@ -44,94 +44,6 @@ extern char** environ;
 static std::unordered_map<std::string, std::unique_ptr<VFSInstance>> g_mountedMods;
 static std::unordered_map<std::string, pid_t> g_playingMods;
 
-#ifdef _WIN32
-#include <shellapi.h>
-#include <QMessageBox>
-
-static bool isWinFspInstalled() {
-  SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-  if (scm) {
-    SC_HANDLE service = OpenServiceW(scm, L"WinFsp.Launcher", SERVICE_QUERY_STATUS);
-    if (service) {
-      CloseServiceHandle(service);
-      CloseServiceHandle(scm);
-      return true;
-    }
-    CloseServiceHandle(scm);
-  }
-
-  const QStringList installRoots = {
-    qEnvironmentVariable("ProgramFiles"),
-    qEnvironmentVariable("ProgramW6432"),
-    qEnvironmentVariable("ProgramFiles(x86)")
-  };
-  for (const QString& root : installRoots) {
-    if (root.isEmpty()) continue;
-    for (const wchar_t* dllName : {L"winfsp-x64.dll", L"winfsp-x86.dll"}) {
-      const std::wstring dllPath =
-        (root + "/WinFsp/bin/" + QString::fromWCharArray(dllName)).toStdWString();
-      if (GetFileAttributesW(dllPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-static void ensureWinFspInstalled() {
-  if (isWinFspInstalled()) return;
-
-  const QString scriptPath = QDir(
-    QFileInfo(QCoreApplication::applicationFilePath()).absoluteDir()
-  ).filePath("assets/scripts/install-winfsp.ps1");
-  if (!QFileInfo::exists(scriptPath)) {
-    throw std::runtime_error(
-      "WinFsp is not installed and the bundled installer could not be found."
-    );
-  }
-
-  const auto answer = QMessageBox::question(
-    nullptr,
-    QObject::tr("WinFsp is required"),
-    QObject::tr(
-      "VirtualClub needs the WinFsp driver for its black magic. "
-      "Install WinFsp now?"
-    ),
-    QMessageBox::Yes | QMessageBox::No,
-    QMessageBox::Yes
-  );
-  if (answer != QMessageBox::Yes) {
-    throw std::runtime_error(
-      "WinFsp is required to mount mods. Installation was cancelled."
-    );
-  }
-
-  const std::wstring executable = L"powershell.exe";
-  const std::wstring parameters =
-    L"-NoProfile -ExecutionPolicy Bypass -File \"" +
-    scriptPath.toStdWString() +
-    L"\"";
-  const HINSTANCE result = ShellExecuteW(
-    nullptr,
-    L"runas",
-    executable.c_str(),
-    parameters.c_str(),
-    nullptr,
-    SW_SHOWNORMAL
-  );
-  if (reinterpret_cast<INT_PTR>(result) <= 32) {
-    throw std::runtime_error(
-      "Could not start the WinFsp installer. Run "
-      "assets/scripts/install-winfsp.ps1 manually."
-    );
-  }
-
-  throw std::runtime_error(
-    "WinFsp installation started. Complete the installer, then restart Virtual Club."
-  );
-}
-#endif
-
 void SessionManager::mount(ModsIndex::Mod& mod) {
   qDebug() << "SessionManager: mount requested for" << QString::fromStdString(mod.id)
            << QString::fromStdString(mod.name);
@@ -139,10 +51,6 @@ void SessionManager::mount(ModsIndex::Mod& mod) {
     
     return;
   }
-
-#ifdef _WIN32
-  ensureWinFspInstalled();
-#endif
 
   auto& instance = g_mountedMods[mod.id] = std::make_unique<VFSInstance>(
     QFileInfo(QCoreApplication::applicationFilePath()).absoluteDir().path(),

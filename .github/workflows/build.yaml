@@ -116,6 +116,24 @@ jobs:
         run: |
           choco install winfsp -y --no-progress
 
+          $nuspecPath = Join-Path $env:ChocolateyInstall "lib\winfsp\winfsp.nuspec"
+          if (-not (Test-Path $nuspecPath)) {
+            throw "Could not find the installed WinFsp Chocolatey package metadata"
+          }
+          [xml]$nuspec = Get-Content -Path $nuspecPath -Raw
+          $versionNode = $nuspec.SelectSingleNode("/*[local-name()='package']/*[local-name()='metadata']/*[local-name()='version']")
+          if (-not $versionNode) {
+            throw "Could not read the installed WinFsp Chocolatey package version"
+          }
+          $winfspVersion = $versionNode.InnerText
+          $releaseVersion = ($winfspVersion -split '\.')[0..1] -join '.'
+          $installerName = "winfsp-$winfspVersion.msi"
+          $installerPath = Join-Path $env:RUNNER_TEMP $installerName
+          $installerUrl = "https://github.com/winfsp/winfsp/releases/download/v$releaseVersion/$installerName"
+          Invoke-WebRequest -Uri $installerUrl -OutFile $installerPath
+          "WINFSP_VERSION=$winfspVersion" >> $env:GITHUB_ENV
+          "WINFSP_INSTALLER_PATH=$installerPath" >> $env:GITHUB_ENV
+
           $winfspDir = "C:\Program Files (x86)\WinFsp"
           if (-not (Test-Path $winfspDir)) {
             throw "WinFsp installation directory not found at $winfspDir"
@@ -197,6 +215,12 @@ jobs:
         env:
           LD_LIBRARY_PATH: ${{ matrix.platform == 'linux' && format('{0}/qt6/lib:{1}', github.workspace, env.LD_LIBRARY_PATH) || '' }}
         run: cmake --install build --prefix dist
+
+      - name: Bundle WinFSP Installer (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          Copy-Item -Path $env:WINFSP_INSTALLER_PATH -Destination "dist\WinFsp-$env:WINFSP_VERSION.msi"
 
       - name: Run CTest
         shell: bash

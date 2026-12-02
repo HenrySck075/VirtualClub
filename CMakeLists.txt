@@ -383,7 +383,7 @@ if(CMAKE_CROSSCOMPILING AND MINGW)
   # https://gitlab.kitware.com/cmake/cmake/-/work_items/20753#note_1022693
   install(CODE "
     execute_process(
-      COMMAND \"${Python3_EXECUTABLE}\" ${CMAKE_SOURCE_DIR}/scripts/mingw-depends.py --objdump=/usr/bin/x86_64-w64-mingw32-objdump --pre-exclude-regex \"api-ms-\" --pre-exclude-regex \"ext-ms-\" --post-exclude-regex \"qt6.*\" --post-exclude-regex \".*system32/.*\\\\.dll\" --userlib \"${CMAKE_CURRENT_BINARY_DIR}\" --userlib \"${WINFSP_DIR}/bin\" $<TARGET_FILE:${PROJECT_NAME}>
+      COMMAND \"${Python3_EXECUTABLE}\" ${CMAKE_SOURCE_DIR}/scripts/mingw-depends.py --objdump=/usr/bin/x86_64-w64-mingw32-objdump --pre-exclude-regex \"api-ms-\" --pre-exclude-regex \"ext-ms-\" --post-exclude-regex \"qt6.*\" --post-exclude-regex \".*system32/.*\\\\.dll\" --post-exclude-regex \".*[Ww][Ii][Nn][Ff][Ss][Pp].*\\\\.dll\" --userlib \"${CMAKE_CURRENT_BINARY_DIR}\" --userlib \"${WINFSP_DIR}/bin\" $<TARGET_FILE:${PROJECT_NAME}>
       OUTPUT_VARIABLE RUNTIME_DEPS
       OUTPUT_STRIP_TRAILING_WHITESPACE
       COMMAND_ECHO STDERR
@@ -402,7 +402,7 @@ else()
       UNRESOLVED_DEPENDENCIES_VAR _unresolved_deps
       CONFLICTING_DEPENDENCIES_PREFIX _conflicting_deps
       PRE_EXCLUDE_REGEXES \"api-ms-\" \"ext-ms-\"
-      POST_EXCLUDE_REGEXES \".*system32/.*\\\\.dll\"
+      POST_EXCLUDE_REGEXES \".*system32/.*\\\\.dll\" \".*[Ww][Ii][Nn][Ff][Ss][Pp].*\\\\.dll\"
       DIRECTORIES
         \"$<TARGET_FILE_DIR:Qt6::Core>\"
         \"$<TARGET_FILE_DIR:Qt6::Multimedia>\"
@@ -433,20 +433,7 @@ endif()
 
 install(DIRECTORY assets DESTINATION .)
 
-if(WIN32)
-    # Target the DLL in the bin directory corresponding to architecture
-    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-        set(WINFSP_DLL "${WINFSP_DIR}/bin/winfsp-x64.dll")
-    else()
-        set(WINFSP_DLL "${WINFSP_DIR}/bin/winfsp-x86.dll")
-    endif()
-
-    if(EXISTS "${WINFSP_DLL}")
-        install(FILES "${WINFSP_DLL}" DESTINATION ${EXTLIB_INSTALL_DIR})
-    endif()
-
-    # in practice termux is my development environment and also this mostly runs on github actions so this wouldn't be happening
-elseif(NOT IS_ANDROID AND NOT IS_TERMUX AND NOT APPLE)
+if(NOT IS_ANDROID AND NOT IS_TERMUX AND NOT APPLE AND NOT WIN32)
     # On Linux CI, resolve absolute path to libfuse3.so using PkgConfig Link Libraries
     find_library(FUSE3_SO_PATH 
         NAMES fuse3 libfuse3.so.3 libfuse3.so

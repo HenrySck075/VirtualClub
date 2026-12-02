@@ -76,6 +76,7 @@ namespace LucideIcons {
     globe,
     house,
     image_up,
+    info,
     library,
     link,
     loader_circle,
