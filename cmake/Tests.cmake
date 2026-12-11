@@ -80,6 +80,13 @@ endif()
     pybind11::embed yaml-cpp::yaml-cpp LibArchive::LibArchive
     nlohmann_json::nlohmann_json
   )
+  if(WIN32)
+    if(MINGW)
+      target_link_libraries(VirtualClub-Tests PRIVATE advapi32)
+    else()
+      target_link_libraries(VirtualClub-Tests PRIVATE Advapi32)
+    endif()
+  endif()
 
   target_compile_definitions(VirtualClub-Tests PRIVATE MVC_TEST_BUILD)
   if(TARGET cpptrace::cpptrace)

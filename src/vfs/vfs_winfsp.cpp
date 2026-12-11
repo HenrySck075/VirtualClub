@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <cwctype>
 #include <cwchar>
 #include <filesystem>
 #include <limits>
@@ -21,6 +22,7 @@
 #include <mutex>
 #include <span>
 #include <stdexcept>
+#include <system_error>
 #include <string>
 #include <thread>
 #include <vector>
@@ -33,6 +35,143 @@ namespace {
 
 constexpr std::int64_t WindowsEpochOffset = 11644473600LL;
 constexpr std::uint64_t WindowsTicksPerSecond = 10000000ULL;
+
+class ServiceHandle {
+public:
+  explicit ServiceHandle(SC_HANDLE handle) : handle_(handle) {}
+  ~ServiceHandle() {
+    if (handle_) CloseServiceHandle(handle_);
+  }
+  ServiceHandle(const ServiceHandle&) = delete;
+  ServiceHandle& operator=(const ServiceHandle&) = delete;
+  SC_HANDLE get() const { return handle_; }
+
+private:
+  SC_HANDLE handle_;
+};
+
+std::wstring winfspInstallDirectory() {
+  ServiceHandle manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
+  if (!manager.get())
+    throw std::system_error(GetLastError(), std::system_category(),
+                            "Could not open the Windows service manager");
+
+  ServiceHandle service(OpenServiceW(manager.get(), L"WinFsp.Launcher",
+                                     SERVICE_QUERY_CONFIG));
+  if (!service.get())
+    throw std::system_error(GetLastError(), std::system_category(),
+                            "Could not locate the WinFsp.Launcher service");
+
+  DWORD requiredSize = 0;
+  if (QueryServiceConfigW(service.get(), nullptr, 0, &requiredSize))
+    throw std::runtime_error("WinFsp service configuration unexpectedly had no size");
+  const DWORD queryError = GetLastError();
+  if (queryError != ERROR_INSUFFICIENT_BUFFER || requiredSize == 0)
+    throw std::system_error(queryError, std::system_category(),
+                            "Could not query the WinFsp service configuration");
+
+  std::vector<std::byte> storage(requiredSize);
+  auto* config = reinterpret_cast<QUERY_SERVICE_CONFIGW*>(storage.data());
+  if (!QueryServiceConfigW(service.get(), config, requiredSize, &requiredSize))
+    throw std::system_error(GetLastError(), std::system_category(),
+                            "Could not query the WinFsp service configuration");
+
+  std::wstring serviceCommand = config->lpBinaryPathName;
+  const DWORD expandedSize = ExpandEnvironmentStringsW(
+    serviceCommand.c_str(), nullptr, 0);
+  if (expandedSize == 0)
+    throw std::system_error(GetLastError(), std::system_category(),
+                            "Could not expand the WinFsp service path");
+
+  std::wstring expandedCommand(expandedSize, L'\0');
+  if (ExpandEnvironmentStringsW(serviceCommand.c_str(), expandedCommand.data(),
+                                expandedSize) == 0)
+    throw std::system_error(GetLastError(), std::system_category(),
+                            "Could not expand the WinFsp service path");
+  expandedCommand.resize(wcslen(expandedCommand.c_str()));
+
+  std::wstring executable;
+  if (!expandedCommand.empty() && expandedCommand.front() == L'"') {
+    const auto quote = expandedCommand.find(L'"', 1);
+    if (quote == std::wstring::npos)
+      throw std::runtime_error("WinFsp service path has invalid quoting");
+    executable = expandedCommand.substr(1, quote - 1);
+  } else {
+    std::wstring lowercase = expandedCommand;
+    std::transform(lowercase.begin(), lowercase.end(), lowercase.begin(),
+                   towlower);
+    const auto exeSuffix = lowercase.find(L".exe");
+    if (exeSuffix == std::wstring::npos)
+      throw std::runtime_error("WinFsp service path does not name an executable");
+    executable = expandedCommand.substr(0, exeSuffix + 4);
+  }
+
+  const std::filesystem::path executablePath(executable);
+  if (!executablePath.is_absolute())
+    throw std::runtime_error("WinFsp service path is not absolute");
+  return executablePath.parent_path().wstring();
+}
+
+template<typename Function>
+Function loadWinfspFunction(HMODULE module, const char* name) {
+  const auto address = GetProcAddress(module, name);
+  if (!address)
+    throw std::runtime_error(std::string("WinFsp is missing required function ") + name);
+  return reinterpret_cast<Function>(address);
+}
+
+struct WinFspApi {
+  HMODULE module;
+  decltype(&FspNtStatusFromWin32) ntStatusFromWin32;
+  decltype(&FspFileSystemAddDirInfo) fileSystemAddDirInfo;
+  decltype(&FspDebugLogSetHandle) debugLogSetHandle;
+  decltype(&FspFileSystemCreate) fileSystemCreate;
+  decltype(&FspFileSystemDelete) fileSystemDelete;
+  decltype(&FspFileSystemSetMountPoint) fileSystemSetMountPoint;
+  decltype(&FspFileSystemStartDispatcher) fileSystemStartDispatcher;
+  decltype(&FspFileSystemStopDispatcher) fileSystemStopDispatcher;
+};
+
+const WinFspApi& winfspApi() {
+  static const WinFspApi api = [] {
+    const std::wstring dllName = sizeof(void*) == 8
+      ? L"winfsp-x64.dll"
+      : L"winfsp-x86.dll";
+    const auto dllPath = std::filesystem::path(winfspInstallDirectory()) / dllName;
+    HMODULE module = LoadLibraryExW(
+      dllPath.c_str(), nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if (!module)
+      throw std::system_error(GetLastError(), std::system_category(),
+                              "Could not load WinFsp from its installation directory");
+
+    try {
+      return WinFspApi{
+        module,
+        loadWinfspFunction<decltype(&FspNtStatusFromWin32)>(
+          module, "FspNtStatusFromWin32"),
+        loadWinfspFunction<decltype(&FspFileSystemAddDirInfo)>(
+          module, "FspFileSystemAddDirInfo"),
+        loadWinfspFunction<decltype(&FspDebugLogSetHandle)>(
+          module, "FspDebugLogSetHandle"),
+        loadWinfspFunction<decltype(&FspFileSystemCreate)>(
+          module, "FspFileSystemCreate"),
+        loadWinfspFunction<decltype(&FspFileSystemDelete)>(
+          module, "FspFileSystemDelete"),
+        loadWinfspFunction<decltype(&FspFileSystemSetMountPoint)>(
+          module, "FspFileSystemSetMountPoint"),
+        loadWinfspFunction<decltype(&FspFileSystemStartDispatcher)>(
+          module, "FspFileSystemStartDispatcher"),
+        loadWinfspFunction<decltype(&FspFileSystemStopDispatcher)>(
+          module, "FspFileSystemStopDispatcher")
+      };
+    } catch (...) {
+      FreeLibrary(module);
+      throw;
+    }
+  }();
+  return api;
+}
 
 struct FileContext {
   vfs::HandleContext handle;
@@ -130,7 +269,7 @@ NTSTATUS readSecurityDescriptor(const std::wstring& path,
                    nullptr, 0, &required);
   const DWORD error = GetLastError();
   if (error != ERROR_INSUFFICIENT_BUFFER && error != ERROR_SUCCESS)
-    return FspNtStatusFromWin32(error);
+    return winfspApi().ntStatusFromWin32(error);
   if (!securityDescriptor || *securityDescriptorSize < required) {
     *securityDescriptorSize = required;
     return STATUS_BUFFER_OVERFLOW;
@@ -140,7 +279,7 @@ NTSTATUS readSecurityDescriptor(const std::wstring& path,
                           DACL_SECURITY_INFORMATION,
                         securityDescriptor, static_cast<DWORD>(*securityDescriptorSize),
                         &required))
-    return FspNtStatusFromWin32(GetLastError());
+    return winfspApi().ntStatusFromWin32(GetLastError());
   *securityDescriptorSize = required;
   return STATUS_SUCCESS;
 }
@@ -607,7 +746,8 @@ NTSTATUS readDirectory(FSP_FILE_SYSTEM* filesystem, PVOID fileContext,
     if (nameBytes > 0) {
       std::memcpy(directoryInfo->FileNameBuf, name.data(), nameBytes);
     }
-    if (!FspFileSystemAddDirInfo(directoryInfo, buffer, length, bytesTransferred))
+    if (!winfspApi().fileSystemAddDirInfo(
+          directoryInfo, buffer, length, bytesTransferred))
       return *bytesTransferred == 0 ? STATUS_BUFFER_OVERFLOW : STATUS_SUCCESS;
   }
   return STATUS_SUCCESS;
@@ -690,7 +830,7 @@ public:
   Private(const QString& launcherRoot, const ModsIndex::Mod& mod)
       : mountpoint_(createMountPoint(QString::fromStdString(mod.id))),
         core_(vfs::createCore(launcherRoot.toStdString(), mod.id, mod.modPath)) {
-      FspDebugLogSetHandle(GetStdHandle(STD_ERROR_HANDLE));
+      winfspApi().debugLogSetHandle(GetStdHandle(STD_ERROR_HANDLE));
         }
 
   ~Private() { unmount(); }
@@ -714,16 +854,16 @@ public:
     wcscpy_s(volumeParams.FileSystemName,
              sizeof(volumeParams.FileSystemName) / sizeof(WCHAR), L"VirtualClub");
 
-    NTSTATUS status = FspFileSystemCreate(L"" FSP_FSCTL_DISK_DEVICE_NAME,
-                                          &volumeParams, &fileSystemInterface,
-                                          &filesystem_);
+    NTSTATUS status = winfspApi().fileSystemCreate(
+      L"" FSP_FSCTL_DISK_DEVICE_NAME, &volumeParams, &fileSystemInterface,
+      &filesystem_);
     if (!NT_SUCCESS(status)) {
       qWarning() << "FspFileSystemCreate failed:" << Qt::hex << status;
       filesystem_ = nullptr;
       return false;
     }
     filesystem_->UserContext = core_.get();
-    FspFileSystemSetDebugLog(filesystem_, -1);
+    filesystem_->DebugLog = static_cast<UINT32>(-1);
 
     // nuke the mountpoint folder's existence if it exists
     // this is a requirement
@@ -732,23 +872,23 @@ public:
     if (error) {
       qWarning() << "Failed to auto-remove existing target mount folder:"
                  << QString::fromStdString(error.message());
-      FspFileSystemDelete(filesystem_);
+      winfspApi().fileSystemDelete(filesystem_);
       filesystem_ = nullptr;
       return false;
     }
     
     auto mpWide = mountpoint_.toStdWString();
-    status = FspFileSystemSetMountPoint(filesystem_, mpWide.data());
+    status = winfspApi().fileSystemSetMountPoint(filesystem_, mpWide.data());
     if (!NT_SUCCESS(status)) {
       qWarning() << "FspFileSystemSetMountPoint failed:" << Qt::hex << status;
-      FspFileSystemDelete(filesystem_);
+      winfspApi().fileSystemDelete(filesystem_);
       filesystem_ = nullptr;
       return false;
     }
-    status = FspFileSystemStartDispatcher(filesystem_, 0);
+    status = winfspApi().fileSystemStartDispatcher(filesystem_, 0);
     if (!NT_SUCCESS(status)) {
       qWarning() << "FspFileSystemStartDispatcher failed:" << Qt::hex << status;
-      FspFileSystemDelete(filesystem_);
+      winfspApi().fileSystemDelete(filesystem_);
       filesystem_ = nullptr;
       return false;
     }
@@ -758,8 +898,8 @@ public:
   void unmount() {
     std::lock_guard lock(mutex_);
     if (filesystem_) {
-      FspFileSystemStopDispatcher(filesystem_);
-      FspFileSystemDelete(filesystem_);
+      winfspApi().fileSystemStopDispatcher(filesystem_);
+      winfspApi().fileSystemDelete(filesystem_);
       filesystem_ = nullptr;
     }
     cleanupMountpoint();
@@ -769,6 +909,7 @@ public:
 
 private:
   static QString createMountPoint(const QString& modId) {
+    winfspApi();
     QTemporaryDir directory(QDir::tempPath() + "/vclubmgr_mount_" + modId + "_XXXXXX");
     if (!directory.isValid())
       throw std::runtime_error("Failed to create temporary WinFsp mount point");

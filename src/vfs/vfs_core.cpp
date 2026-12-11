@@ -149,14 +149,14 @@ public:
       fs::path(QSettings().value(GSTK_STORAGE_PATH).toString().toStdString()) /
       "session_data";
     deltaFolder_ = dataFolder / "delta" / modId;
-    contentFolder_ = deltaFolder_ / "content";
-    fs::create_directories(contentFolder_, error);
+    resolver_ = std::make_unique<VFSPathResolver>(
+      baseFolder_, modFolder_, deltaFolder_, launcherRoot_, modId,
+      containsRenpyEngine_);
+    fs::create_directories(
+      resolver_->getLayerPath("/", VFSPathResolver::Layer::Delta), error);
     if (error) throw std::system_error(error, "Failed to create mod delta directory");
     whiteouts_ = std::make_unique<WhiteoutStore>(deltaFolder_ / ".whiteouts");
     whiteouts_->load();
-    resolver_ = std::make_unique<VFSPathResolver>(
-      baseFolder_, modFolder_, deltaFolder_, launcherRoot_, std::move(modId),
-      containsRenpyEngine_);
   }
 
   Status getMetadata(const std::string& path, Metadata& metadata) const override {
@@ -192,12 +192,6 @@ public:
     std::set<std::string> names;
     bool foundDirectory = false;
     const fs::path relative = relativePath(path);
-    const std::vector<fs::path> layers = {
-      contentFolder_ / relative,
-      (!containsRenpyEngine_ && hasPrefix(path, "/lib"))
-        ? baseFolder_ / relative : modFolder_ / relative,
-      baseFolder_ / relative
-    };
 
     auto addLayer = [&](const fs::path& directory) -> Status {
       std::error_code error;
@@ -207,30 +201,23 @@ public:
                                                             : Status::NotDirectory;
       foundDirectory = true;
       fs::directory_iterator iterator(directory, error), end;
-      if (error) return filesystemStatus(error);
+      //if (error) return filesystemStatus(error);
       for (; iterator != end; iterator.increment(error)) {
         if (error) return filesystemStatus(error);
         const std::string name = iterator->path().filename().string();
-        if (name == ".vclubmgr" ||
-            whiteouts_->contains((relative / name).generic_string())) continue;
+        if (whiteouts_->contains((relative / name).generic_string())) continue;
         names.insert(name);
       }
       return filesystemStatus(error);
     };
 
-    static const fs::path patchesRoot = "/game/_launcher_patches";
-    if (hasPrefix(path, patchesRoot.generic_string())) {
-      const fs::path suffix = relativePath(path).lexically_relative(
-        relativePath(patchesRoot.generic_string()));
-      const Status status = addLayer(launcherRoot_ / "assets" / "patches" / suffix);
-      if (status != Status::Ok && status != Status::NoSuchEntry) return status;
-    } else if (path == "/game") {
+    if (path == "/game") {
       names.insert("_launcher_patches");
       foundDirectory = true;
     }
 
-    for (const auto& layer : layers) {
-      const Status status = addLayer(layer);
+    for (const auto& layer : resolver_->getReadLayers(path)) {
+      const Status status = addLayer(layer.path);
       if (status != Status::Ok && status != Status::NoSuchEntry) return status;
     }
     if (!foundDirectory) return Status::NoSuchEntry;
@@ -240,9 +227,11 @@ public:
     entries.push_back({"..", {}});
     for (const auto& name : names) {
       DirectoryEntry entry{name, {}};
-      const Status status = getMetadata((relative / name).generic_string(), entry.metadata);
-      if (status == Status::Ok) entries.push_back(std::move(entry));
-      else if (status != Status::NoSuchEntry) return status;
+      const fs::path resolved = resolve((relative / name).generic_string());
+      std::error_code error;
+      const auto status = fs::status(resolved, error);
+      if (error) return filesystemStatus(error);
+      if (fs::exists(status)) entries.push_back(std::move(entry));
     }
     return Status::Ok;
   }
@@ -363,10 +352,12 @@ public:
 
   Status unlink(const std::string& path) override {
     if (whiteouts_->contains(path)) return Status::NoSuchEntry;
-    const fs::path relative = relativePath(path);
-    const fs::path content = contentFolder_ / relative;
-    const fs::path mod = modFolder_ / relative;
-    const fs::path base = baseFolder_ / relative;
+    const fs::path content =
+      resolver_->getLayerPath(path, VFSPathResolver::Layer::Delta);
+    const fs::path mod =
+      resolver_->getLayerPath(path, VFSPathResolver::Layer::Mod);
+    const fs::path base =
+      resolver_->getLayerPath(path, VFSPathResolver::Layer::Base);
     std::error_code error;
     const bool contentExists = fs::exists(content, error);
     if (error) return filesystemStatus(error);
@@ -391,10 +382,12 @@ public:
     Status status = readDirectory(path, entries);
     if (status != Status::Ok) return status;
     if (entries.size() > 2) return Status::DirectoryNotEmpty;
-    const fs::path relative = relativePath(path);
-    const fs::path content = contentFolder_ / relative;
-    const fs::path mod = modFolder_ / relative;
-    const fs::path base = baseFolder_ / relative;
+    const fs::path content =
+      resolver_->getLayerPath(path, VFSPathResolver::Layer::Delta);
+    const fs::path mod =
+      resolver_->getLayerPath(path, VFSPathResolver::Layer::Mod);
+    const fs::path base =
+      resolver_->getLayerPath(path, VFSPathResolver::Layer::Base);
     std::error_code error;
     const bool contentExists = fs::is_directory(content, error);
     if (error) return filesystemStatus(error);
@@ -415,8 +408,11 @@ public:
     const fs::path source = resolve(oldPath, true);
     const fs::path destination = resolve(newPath, true);
     std::error_code error;
-    const bool lowerExists = fs::exists(modFolder_ / relativePath(oldPath), error) ||
-                             fs::exists(baseFolder_ / relativePath(oldPath), error);
+    const bool lowerExists =
+      fs::exists(resolver_->getLayerPath(oldPath, VFSPathResolver::Layer::Mod),
+                 error) ||
+      fs::exists(resolver_->getLayerPath(oldPath, VFSPathResolver::Layer::Base),
+                 error);
     if (error) return filesystemStatus(error);
     Status status = ensureCopy(oldPath);
     if (status != Status::Ok) return status;
@@ -551,7 +547,8 @@ private:
   }
 
   Status ensureCopy(const std::string& path) const {
-    const fs::path destination = contentFolder_ / relativePath(path);
+    const fs::path destination =
+      resolver_->getLayerPath(path, VFSPathResolver::Layer::Delta);
     std::error_code error;
     if (fs::exists(destination, error)) {
       if (error) return filesystemStatus(error);
@@ -601,7 +598,6 @@ private:
   fs::path baseFolder_;
   fs::path modFolder_;
   fs::path deltaFolder_;
-  fs::path contentFolder_;
   bool containsRenpyEngine_ = false;
   std::unique_ptr<WhiteoutStore> whiteouts_;
   std::unique_ptr<VFSPathResolver> resolver_;

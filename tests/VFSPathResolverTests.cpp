@@ -87,6 +87,29 @@ void VFSPathResolverTests::launcherPatchOverridesAllLayers() {
            (root / "launcher/assets/patches/game/patched.rpy").string());
 }
 
+void VFSPathResolverTests::readLayersCentralizeLayerPaths() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto root = std::filesystem::path(temp.path().toStdString());
+
+  VFSPathResolver resolver(root / "base", root / "mod", root / "delta",
+                           root / "launcher", "test-mod", false);
+  const auto layers = resolver.getReadLayers("/lib/pythonw");
+  QCOMPARE(layers.size(), std::size_t{2});
+  QCOMPARE(layers[0].path, root / "delta/content/lib/pythonw");
+  QCOMPARE(layers[1].path, root / "base/lib/pythonw");
+
+  const auto patchLayers =
+    resolver.getReadLayers("/game/_launcher_patches/fix.rpy");
+  QCOMPARE(patchLayers.size(), std::size_t{4});
+  QCOMPARE(patchLayers[0].path,
+           root / "launcher/assets/patches/fix.rpy");
+  QCOMPARE(patchLayers[1].path,
+           root / "delta/content/game/_launcher_patches/fix.rpy");
+  QCOMPARE(patchLayers[2].path, root / "mod/game/_launcher_patches/fix.rpy");
+  QCOMPARE(patchLayers[3].path, root / "base/game/_launcher_patches/fix.rpy");
+}
+
 void VFSPathResolverTests::mountAndUnmount() {
 #ifndef MVC_VFS_AVAILABLE
   QSKIP("VFS mounting is not available on this platform.");

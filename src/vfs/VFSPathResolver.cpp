@@ -25,6 +25,14 @@ bool isLibPath(const std::string& path) {
   return true;
 }
 
+constexpr std::string_view launcherPatches = "/game/_launcher_patches";
+constexpr std::string_view launcherPatchesPrefix = "/game/_launcher_patches/";
+
+bool isLauncherPatchPath(const std::string& path) {
+  return path == launcherPatches ||
+         path.rfind(launcherPatchesPrefix, 0) == 0;
+}
+
 } // namespace
 
 VFSPathResolver::VFSPathResolver(fs::path baseFolder,
@@ -58,36 +66,63 @@ std::string VFSPathResolver::normalizePath(const std::string& path) const {
   return normalized;
 }
 
-std::string VFSPathResolver::getPath(const std::string& path, bool write) const {
+fs::path VFSPathResolver::getLayerPath(const std::string& path,
+                                       Layer layer) const {
   const std::string normalized = normalizePath(path);
   const std::string stripped = stripLeadingSlash(normalized);
-  const fs::path contentPath = deltaFolder / "content" / stripped;
-
-  static constexpr const char* launcherPatches = "/game/_launcher_patches";
-  static constexpr const char* launcherPatchesPrefix = "/game/_launcher_patches/";
-
-  if (normalized.rfind(launcherPatches, 0) == 0) {
-    const std::string suffix = normalized.rfind(launcherPatchesPrefix, 0) == 0
-      ? normalized.substr(std::char_traits<char>::length(launcherPatchesPrefix))
-      : normalized.substr(std::char_traits<char>::length(launcherPatches));
-    fs::path patchesPath = launcherRoot / "assets" / "patches" / suffix;
-    if (fs::exists(patchesPath) ||
-        (write && fs::exists(patchesPath.parent_path()))) {
-      return patchesPath.string();
-    }
+  switch (layer) {
+  case Layer::Delta:
+    return deltaFolder / "content" / stripped;
+  case Layer::Mod:
+    return modFolder / stripped;
+  case Layer::Base:
+    return baseFolder / stripped;
+  case Layer::LauncherPatch: {
+    const std::string suffix = isLauncherPatchPath(normalized)
+      ? normalized == launcherPatches
+        ? std::string{}
+        : normalized.substr(launcherPatchesPrefix.size())
+      : stripped;
+    return launcherRoot / "assets" / "patches" / suffix;
   }
+  }
+  return {};
+}
 
-  fs::path modPath = modFolder / stripped;
+std::vector<VFSPathResolver::LayerPath>
+VFSPathResolver::getReadLayers(const std::string& path) const {
+  const std::string normalized = normalizePath(path);
+  std::vector<LayerPath> layers;
+  if (isLauncherPatchPath(normalized)) {
+    layers.push_back({Layer::LauncherPatch,
+                      getLayerPath(normalized, Layer::LauncherPatch)});
+  }
+  layers.push_back({Layer::Delta, getLayerPath(normalized, Layer::Delta)});
 
   if (isLibPath(normalized)) {
-    if (write) return contentPath.string();
-    if (fs::exists(contentPath)) return contentPath.string();
-    return !containsRenpyEngine
-      ? (baseFolder / stripped).string()
-      : modPath.string();
+    const Layer engineLayer = containsRenpyEngine ? Layer::Mod : Layer::Base;
+    layers.push_back({engineLayer, getLayerPath(normalized, engineLayer)});
+  } else {
+    layers.push_back({Layer::Mod, getLayerPath(normalized, Layer::Mod)});
+    layers.push_back({Layer::Base, getLayerPath(normalized, Layer::Base)});
   }
 
-  if (write) return contentPath.string();
-  if (fs::exists(contentPath)) return contentPath.string();
-  return fs::exists(modPath) ? modPath.string() : (baseFolder / stripped).string();
+  return layers;
+}
+
+std::string VFSPathResolver::getPath(const std::string& path, bool write) const {
+  const auto layers = getReadLayers(path);
+  if (write) {
+    if (isLauncherPatchPath(normalizePath(path))) {
+      const fs::path patchPath = getLayerPath(path, Layer::LauncherPatch);
+      if (fs::exists(patchPath) || fs::exists(patchPath.parent_path()))
+        return patchPath.string();
+    }
+    return getLayerPath(path, Layer::Delta).string();
+  }
+
+  for (const auto& layer : layers) {
+    if (fs::exists(layer.path)) return layer.path.string();
+  }
+  return layers.back().path.string();
 }

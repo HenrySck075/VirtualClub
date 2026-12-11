@@ -484,6 +484,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 #endif
 
   auto* content = new QWidget(this);
+  content->setStyleSheet("background: white");
   content->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
   layout->addWidget(content);
   auto* contentLayout = new FlowLayout(content);
@@ -550,6 +551,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 #endif
 
   auto* content2 = new QWidget(this);
+  content2->setStyleSheet("background: white");
   content2->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
   layout->addWidget(content2);
   auto* contentLayout2 = new QVBoxLayout(content2);

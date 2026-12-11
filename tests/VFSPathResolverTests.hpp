@@ -10,5 +10,6 @@ private slots:
   void baseIsFallback();
   void libUsesModOrBaseEngine();
   void launcherPatchOverridesAllLayers();
+  void readLayersCentralizeLayerPaths();
   void mountAndUnmount();
 };

@@ -220,6 +220,37 @@ int main(int argc, char *argv[]) {
   }
 #endif
 
+#ifdef WIN32
+  // Enable long paths, because the launcher's delta path folder can possibly 
+  // easily exceed that length 
+  HKEY hKey = nullptr;
+  LONG status = RegOpenKeyExW(
+      HKEY_LOCAL_MACHINE,
+      L"SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+      0,
+      KEY_SET_VALUE | KEY_WOW64_64KEY,
+      &hKey
+  );
+  if (status != ERROR_SUCCESS) {
+    qWarning() << "Could not open registry key to enable long paths. The mods may not work correctly.";
+  }
+
+  DWORD value = 1;
+  status = RegSetValueExW(
+      hKey,
+      L"LongPathsEnabled",
+      0,
+      REG_DWORD,
+      reinterpret_cast<const BYTE*>(&value),
+      sizeof(value)
+  );
+  RegCloseKey(hKey);
+
+  if (status != ERROR_SUCCESS) {
+    qWarning() << "Could not enable long paths in registry. The mods may not work correctly.";
+  }
+#endif
+
   ProfileSingleApp app(argc, argv);
 
   QCoreApplication::setApplicationName("VirtualClub");
