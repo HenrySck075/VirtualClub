@@ -115,14 +115,60 @@ void spawn_process(
   process->setProcessEnvironment(env);
   
   
+  struct StreamBuffer {
+      QByteArray buffer;
+  };
 
+  auto attachLineLogger = [](QProcess *proc,
+                             auto readyReadSignal,
+                             auto readAllFn,
+                             const char *prefix) {
+      auto state = std::make_shared<StreamBuffer>();
+
+      QObject::connect(proc, readyReadSignal, proc, [proc, readAllFn, state, prefix]() {
+          state->buffer.append((proc->*readAllFn)());
+
+          while (true) {
+              const qsizetype newlinePos = state->buffer.indexOf('\n');
+              if (newlinePos == -1) {
+                  break;
+              }
+
+              QByteArray line = state->buffer.left(newlinePos);
+              state->buffer.remove(0, newlinePos + 1);
+
+              if (!line.endsWith('\0') && line.endsWith('\r')) {
+                  line.chop(1);
+              }
+
+              qDebug().noquote() << prefix << QString::fromUtf8(line);
+          }
+      });
+
+      // Flush any trailing partial line without a final newline when the process finishes
+      QObject::connect(proc, &QProcess::finished, proc, [state, prefix](int, QProcess::ExitStatus) {
+          if (!state->buffer.isEmpty()) {
+              if (state->buffer.endsWith('\r')) {
+                  state->buffer.chop(1);
+              }
+              qDebug().noquote() << prefix << QString::fromUtf8(state->buffer);
+              state->buffer.clear();
+          }
+      });
+  };
+
+  attachLineLogger(process, &QProcess::readyReadStandardOutput,
+                   &QProcess::readAllStandardOutput, "[stdout]");
+  attachLineLogger(process, &QProcess::readyReadStandardError,
+                   &QProcess::readAllStandardError, "[stderr]");
+  
   QObject::connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
                    [process, on_exit](int exitCode, QProcess::ExitStatus exitStatus) {
-                       if (exitStatus == QProcess::CrashExit) {
-                           
-                       }
-                       on_exit(exitCode);
-                       process->deleteLater();
+                     if (exitStatus == QProcess::CrashExit) {
+                         
+                     }
+                     on_exit(exitCode);
+                     process->deleteLater();
                    });
 
   QObject::connect(process, &QProcess::started, [process, on_created]() {

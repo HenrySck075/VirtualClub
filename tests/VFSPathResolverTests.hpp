@@ -9,6 +9,7 @@ private slots:
   void modOverridesBaseAndWriteUsesDelta();
   void baseIsFallback();
   void libUsesModOrBaseEngine();
+  void enginePathsBypassDelta();
   void launcherPatchOverridesAllLayers();
   void readLayersCentralizeLayerPaths();
   void mountAndUnmount();

@@ -507,12 +507,14 @@ void Dialog::close() {
 void Dialog::accept() {
   if (allowClosing()) {
     QDialog::accept();
+    emit closed();
   }
 }
 
 void Dialog::reject() {
   if (allowClosing()) {
     QDialog::reject();
+    emit closed();
   }
 }
 

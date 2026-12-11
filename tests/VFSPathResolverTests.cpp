@@ -74,6 +74,35 @@ void VFSPathResolverTests::libUsesModOrBaseEngine() {
            (root / "base/lib/pythonw").string());
 }
 
+void VFSPathResolverTests::enginePathsBypassDelta() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto root = std::filesystem::path(temp.path().toStdString());
+  std::filesystem::create_directories(root / "mod/lib");
+  std::filesystem::create_directories(root / "mod/renpy");
+  std::filesystem::create_directories(root / "delta/content/lib");
+  std::filesystem::create_directories(root / "delta/content/renpy");
+  std::ofstream(root / "mod/lib/engine-file") << "mod engine";
+  std::ofstream(root / "mod/renpy/module.py") << "mod renpy";
+  std::ofstream(root / "delta/content/lib/engine-file") << "delta engine";
+  std::ofstream(root / "delta/content/renpy/module.py") << "delta renpy";
+
+  VFSPathResolver resolver(root / "base", root / "mod", root / "delta",
+                           root / "launcher", "test-mod", true);
+  QCOMPARE(resolver.getPath("/lib/engine-file"),
+           (root / "mod/lib/engine-file").string());
+  QCOMPARE(resolver.getPath("/lib/engine-file", true),
+           (root / "mod/lib/engine-file").string());
+  QCOMPARE(resolver.getPath("/renpy/module.py"),
+           (root / "mod/renpy/module.py").string());
+  QCOMPARE(resolver.getPath("/renpy/module.py", true),
+           (root / "mod/renpy/module.py").string());
+  QCOMPARE(resolver.getReadLayers("/lib/engine-file").size(), std::size_t{1});
+  QCOMPARE(resolver.getReadLayers("/renpy/module.py").size(), std::size_t{2});
+  QCOMPARE(resolver.getPath("/library/ordinary-file", true),
+           (root / "delta/content/library/ordinary-file").string());
+}
+
 void VFSPathResolverTests::launcherPatchOverridesAllLayers() {
   QTemporaryDir temp;
   QVERIFY(temp.isValid());
@@ -95,9 +124,8 @@ void VFSPathResolverTests::readLayersCentralizeLayerPaths() {
   VFSPathResolver resolver(root / "base", root / "mod", root / "delta",
                            root / "launcher", "test-mod", false);
   const auto layers = resolver.getReadLayers("/lib/pythonw");
-  QCOMPARE(layers.size(), std::size_t{2});
-  QCOMPARE(layers[0].path, root / "delta/content/lib/pythonw");
-  QCOMPARE(layers[1].path, root / "base/lib/pythonw");
+  QCOMPARE(layers.size(), std::size_t{1});
+  QCOMPARE(layers[0].path, root / "base/lib/pythonw");
 
   const auto patchLayers =
     resolver.getReadLayers("/game/_launcher_patches/fix.rpy");

@@ -25,6 +25,26 @@ bool isLibPath(const std::string& path) {
   return true;
 }
 
+bool isRenpyPath(const std::string& path) {
+  constexpr std::string_view prefix = "/renpy";
+  if (path.size() < prefix.size() ||
+      (path.size() > prefix.size() && path[prefix.size()] != '/'))
+    return false;
+  for (std::size_t i = 0; i < prefix.size(); ++i) {
+#ifdef _WIN32
+    if (std::tolower(static_cast<unsigned char>(path[i])) != prefix[i])
+      return false;
+#else
+    if (path[i] != prefix[i]) return false;
+#endif
+  }
+  return true;
+}
+
+bool isEnginePath(const std::string& path) {
+  return isLibPath(path) || isRenpyPath(path);
+}
+
 constexpr std::string_view launcherPatches = "/game/_launcher_patches";
 constexpr std::string_view launcherPatchesPrefix = "/game/_launcher_patches/";
 
@@ -97,7 +117,9 @@ VFSPathResolver::getReadLayers(const std::string& path) const {
     layers.push_back({Layer::LauncherPatch,
                       getLayerPath(normalized, Layer::LauncherPatch)});
   }
-  layers.push_back({Layer::Delta, getLayerPath(normalized, Layer::Delta)});
+  if (!isEnginePath(normalized)) {
+    layers.push_back({Layer::Delta, getLayerPath(normalized, Layer::Delta)});
+  }
 
   if (isLibPath(normalized)) {
     const Layer engineLayer = containsRenpyEngine ? Layer::Mod : Layer::Base;
@@ -117,6 +139,17 @@ std::string VFSPathResolver::getPath(const std::string& path, bool write) const 
       const fs::path patchPath = getLayerPath(path, Layer::LauncherPatch);
       if (fs::exists(patchPath) || fs::exists(patchPath.parent_path()))
         return patchPath.string();
+    }
+    if (isEnginePath(normalizePath(path))) {
+      const LayerPath* preferredLayer = nullptr;
+      for (const auto& layer : layers) {
+        if (layer.layer != Layer::LauncherPatch &&
+            layer.layer != Layer::Delta) {
+          if (!preferredLayer) preferredLayer = &layer;
+          if (fs::exists(layer.path)) return layer.path.string();
+        }
+      }
+      if (preferredLayer) return preferredLayer->path.string();
     }
     return getLayerPath(path, Layer::Delta).string();
   }

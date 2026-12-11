@@ -160,7 +160,7 @@ public:
   }
 
   Status getMetadata(const std::string& path, Metadata& metadata) const override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     const fs::path resolved = resolve(path);
     std::error_code error;
     const auto status = fs::status(resolved, error);
@@ -188,7 +188,7 @@ public:
 
   Status readDirectory(const std::string& path,
                        std::vector<DirectoryEntry>& entries) const override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     std::set<std::string> names;
     bool foundDirectory = false;
     const fs::path relative = relativePath(path);
@@ -205,7 +205,7 @@ public:
       for (; iterator != end; iterator.increment(error)) {
         if (error) return filesystemStatus(error);
         const std::string name = iterator->path().filename().string();
-        if (whiteouts_->contains((relative / name).generic_string())) continue;
+        if (isWhiteouted((relative / name).generic_string())) continue;
         names.insert(name);
       }
       return filesystemStatus(error);
@@ -238,7 +238,7 @@ public:
 
   Status openFile(const std::string& path, const OpenOptions& options,
                   HandleContext& handle) override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     if (options.write) {
       const Status copyStatus = ensureCopy(path);
       if (copyStatus != Status::Ok &&
@@ -278,9 +278,9 @@ public:
                     HandleContext& handle) override {
     const fs::path resolved = resolve(path, true);
     std::error_code error;
-    if (fs::exists(resolved, error) && !whiteouts_->contains(path)) return Status::EntryExists;
+    if (fs::exists(resolved, error) && !isWhiteouted(path)) return Status::EntryExists;
     if (error) return filesystemStatus(error);
-    Status status = whiteouts_->remove(path);
+    Status status = removeWhiteout(path);
     if (status != Status::Ok) return status;
     fs::create_directories(resolved.parent_path(), error);
     if (error) return filesystemStatus(error);
@@ -293,9 +293,9 @@ public:
   Status createDirectory(const std::string& path) override {
     const fs::path resolved = resolve(path, true);
     std::error_code error;
-    if (fs::exists(resolved, error) && !whiteouts_->contains(path)) return Status::EntryExists;
+    if (fs::exists(resolved, error) && !isWhiteouted(path)) return Status::EntryExists;
     if (error) return filesystemStatus(error);
-    Status status = whiteouts_->remove(path);
+    Status status = removeWhiteout(path);
     if (status != Status::Ok) return status;
     fs::create_directories(resolved, error);
     return filesystemStatus(error);
@@ -351,7 +351,17 @@ public:
   }
 
   Status unlink(const std::string& path) override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
+    if (isEnginePath(path)) {
+      const fs::path resolved = resolve(path, true);
+      std::error_code error;
+      if (!fs::exists(resolved, error)) return error ? filesystemStatus(error)
+                                                     : Status::NoSuchEntry;
+      if (fs::is_directory(resolved, error)) return error ? filesystemStatus(error)
+                                                          : Status::IsDirectory;
+      fs::remove(resolved, error);
+      return filesystemStatus(error);
+    }
     const fs::path content =
       resolver_->getLayerPath(path, VFSPathResolver::Layer::Delta);
     const fs::path mod =
@@ -377,11 +387,16 @@ public:
   }
 
   Status removeDirectory(const std::string& path) override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     std::vector<DirectoryEntry> entries;
     Status status = readDirectory(path, entries);
     if (status != Status::Ok) return status;
     if (entries.size() > 2) return Status::DirectoryNotEmpty;
+    if (isEnginePath(path)) {
+      std::error_code error;
+      fs::remove(resolve(path, true), error);
+      return filesystemStatus(error);
+    }
     const fs::path content =
       resolver_->getLayerPath(path, VFSPathResolver::Layer::Delta);
     const fs::path mod =
@@ -404,7 +419,7 @@ public:
   }
 
   Status rename(const std::string& oldPath, const std::string& newPath) override {
-    if (whiteouts_->contains(oldPath)) return Status::NoSuchEntry;
+    if (isWhiteouted(oldPath)) return Status::NoSuchEntry;
     const fs::path source = resolve(oldPath, true);
     const fs::path destination = resolve(newPath, true);
     std::error_code error;
@@ -424,11 +439,11 @@ public:
       status = whiteouts_->add(oldPath);
       if (status != Status::Ok) return status;
     }
-    return whiteouts_->remove(newPath);
+    return removeWhiteout(newPath);
   }
 
   Status setAttributes(const std::string& path, const Metadata& metadata) override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     Status status = ensureCopy(path);
     if (status != Status::Ok) return status;
     const fs::path resolved = resolve(path, true);
@@ -449,7 +464,7 @@ public:
   }
 
   Status setFileSize(const std::string& path, std::uint64_t size) override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     Status status = ensureCopy(path);
     if (status != Status::Ok) return status;
     std::error_code error;
@@ -458,7 +473,7 @@ public:
   }
 
   Status access(const std::string& path, int mode) const override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     std::error_code error;
     const auto permissions = fs::status(resolve(path), error).permissions();
     if (error) return filesystemStatus(error);
@@ -479,7 +494,7 @@ public:
   Status getExtendedAttribute(const std::string& path, const std::string& name,
                               char* value, std::size_t size,
                               std::size_t& valueSize) const override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     if (name != "vcmgr.path") return Status::NoData;
     const std::string resolved = resolve(path).string();
     valueSize = resolved.size();
@@ -490,14 +505,14 @@ public:
   }
 
   Status readLink(const std::string& path, std::string& target) const override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     std::error_code error;
     target = fs::read_symlink(resolve(path), error).string();
     return filesystemStatus(error);
   }
 
   Status statfs(const std::string& path, StatFs& stats) const override {
-    if (whiteouts_->contains(path)) return Status::NoSuchEntry;
+    if (isWhiteouted(path)) return Status::NoSuchEntry;
     std::error_code error;
     const auto space = fs::space(resolve(path), error);
     if (error) return filesystemStatus(error);
@@ -538,7 +553,19 @@ private:
     return true;
   }
 
-  bool bypassWhiteout(const std::string& path) const { return hasPrefix(path, "/lib"); }
+  bool isEnginePath(const std::string& path) const {
+    return hasPrefix(path, "/lib") || hasPrefix(path, "/renpy");
+  }
+
+  bool isWhiteouted(const std::string& path) const {
+    return !isEnginePath(path) && whiteouts_->contains(path);
+  }
+
+  Status removeWhiteout(const std::string& path) const {
+    return isEnginePath(path) ? Status::Ok : whiteouts_->remove(path);
+  }
+
+  bool bypassWhiteout(const std::string& path) const { return isEnginePath(path); }
 
   fs::path resolve(const std::string& path, bool write = false) const {
     auto resolved = resolver_->getPath(path, write);
@@ -547,6 +574,7 @@ private:
   }
 
   Status ensureCopy(const std::string& path) const {
+    if (isEnginePath(path)) return Status::Ok;
     const fs::path destination =
       resolver_->getLayerPath(path, VFSPathResolver::Layer::Delta);
     std::error_code error;
@@ -579,6 +607,7 @@ private:
     for (const auto& entry : entries) {
       if (entry.name == "." || entry.name == "..") continue;
       const std::string child = (fs::path(path) / entry.name).generic_string();
+      if (isEnginePath(child)) continue;
       const fs::path childDestination = destination / entry.name;
       if (entry.metadata.isDirectory) {
         fs::create_directories(childDestination, error);
