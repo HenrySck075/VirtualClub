@@ -9,6 +9,7 @@
 #include "../utils/utils.hpp"
 #include "../utils/macros.h"
 #include "utils/EventFilters.hpp"
+#include "utils/ModArchiveInstaller.hpp"
 #include "utils/ModIndex.hpp"
 #include "utils/ProfileSettings.hpp"
 #include "../consts.hpp"
@@ -20,13 +21,50 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QFileDialog>
+#include <QDir>
+#include <QFileInfo>
+#include <QSettings>
 #include <QSharedPointer>
 #include <QLineEdit>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QVBoxLayout>
+#include <stdexcept>
 #include <qtextlayout.h>
 #ifdef MVC_DEBUG
 #include <cpptrace/from_current.hpp>
 #include <cpptrace/from_current_macros.hpp>
 #endif
+
+class AddModSourceDialogContent : public DialogContent {
+  Q_OBJECT
+public:
+  enum class Source {
+    None,
+    Folder,
+    Archive
+  };
+
+  explicit AddModSourceDialogContent(QWidget* parent = nullptr)
+      : DialogContent(parent) {
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(25, 20, 25, 20);
+    layout->setSpacing(10);
+
+    auto* folderButton = new Button(tr("Install from an extracted folder"), this);
+    auto* archiveButton = new Button(tr("Install from an archive file"), this);
+    layout->addWidget(folderButton);
+    layout->addWidget(archiveButton);
+
+    connect(folderButton, &QPushButton::clicked, this,
+            [this]() { emit sourceSelected(Source::Folder); });
+    connect(archiveButton, &QPushButton::clicked, this,
+            [this]() { emit sourceSelected(Source::Archive); });
+  }
+
+signals:
+  void sourceSelected(Source source);
+};
 
 class DesktopIconWidget : public QWidget {
     Q_OBJECT
@@ -463,11 +501,50 @@ void ModsScreen::deselectOtherItems(DesktopIconWidget* selectedItem) {
 }
 
 void ModsScreen::onAddModButtonClicked() {
-  auto directory = QFileDialog::getExistingDirectory(nullptr, tr("Select a mod directory."));
-  if (directory == "") return;
-    
+  auto* content = new AddModSourceDialogContent();
+  auto source = AddModSourceDialogContent::Source::None;
+  connect(content, &AddModSourceDialogContent::sourceSelected, this,
+          [&source, content](AddModSourceDialogContent::Source selected) {
+            source = selected;
+            content->closeDialog();
+          });
+  Dialog::showContentDialog(getMainWindow(), tr("Add mod"), content);
+
+  QString modPath;
+  if (source == AddModSourceDialogContent::Source::Folder) {
+    modPath = QFileDialog::getExistingDirectory(
+        getMainWindow(), tr("Select a mod directory."));
+  } else if (source == AddModSourceDialogContent::Source::Archive) {
+    modPath = QFileDialog::getOpenFileName(
+        getMainWindow(), tr("Select a mod archive"), QString(),
+        tr("Archive files (*)"));
+  }
+  if (modPath.isEmpty()) return;
+
   CPPTRACE_TRY {
-    ModsIndex::get()->installMod(directory.toStdString());
+    if (source == AddModSourceDialogContent::Source::Archive) {
+      const QString storagePath = QSettings().value(GSTK_STORAGE_PATH).toString();
+      QDir storageDir(storagePath);
+      if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
+        throw std::runtime_error("Could not access the mod storage path.");
+      }
+      QString extractionName = QFileInfo(modPath).completeBaseName();
+      extractionName.replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_");
+      if (extractionName.isEmpty()) {
+        extractionName = "mod-archive";
+      }
+      const auto result = ModArchiveInstaller::installFromArchive(
+          modPath, storageDir.filePath(extractionName));
+      if (!result.installed) {
+        Dialog::showActionDialog(
+            getMainWindow(), tr("Install Error"),
+            tr("The archive does not contain a recognizable Ren'Py game structure."),
+            result.extractionDirectory,
+            Dialog::DialogType::Confirm);
+      }
+    } else {
+      ModsIndex::get()->installMod(modPath.toStdString());
+    }
   } CPPTRACE_CATCH (std::exception& e) {
 #ifdef MVC_DEBUG
     

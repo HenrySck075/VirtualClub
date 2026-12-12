@@ -1,4 +1,5 @@
 #include "VFSPathResolver.hpp"
+#include <QDebug>
 
 #include <cctype>
 #include <filesystem>
@@ -133,12 +134,14 @@ VFSPathResolver::getReadLayers(const std::string& path) const {
 }
 
 std::string VFSPathResolver::getPath(const std::string& path, bool write) const {
+  #define returnLog(...) {qDebug() << "[VFSPathResolver::getPath]" << path << (write ? "W" : "R") << "->" << __VA_ARGS__; return __VA_ARGS__;}
+
   const auto layers = getReadLayers(path);
   if (write) {
     if (isLauncherPatchPath(normalizePath(path))) {
       const fs::path patchPath = getLayerPath(path, Layer::LauncherPatch);
       if (fs::exists(patchPath) || fs::exists(patchPath.parent_path()))
-        return patchPath.string();
+        returnLog(patchPath.string());
     }
     if (isEnginePath(normalizePath(path))) {
       const LayerPath* preferredLayer = nullptr;
@@ -146,16 +149,18 @@ std::string VFSPathResolver::getPath(const std::string& path, bool write) const 
         if (layer.layer != Layer::LauncherPatch &&
             layer.layer != Layer::Delta) {
           if (!preferredLayer) preferredLayer = &layer;
-          if (fs::exists(layer.path)) return layer.path.string();
+          if (fs::exists(layer.path)) returnLog(layer.path.string());
         }
       }
-      if (preferredLayer) return preferredLayer->path.string();
+      if (preferredLayer) returnLog(preferredLayer->path.string());
     }
-    return getLayerPath(path, Layer::Delta).string();
+    returnLog(getLayerPath(path, Layer::Delta).string());
   }
 
   for (const auto& layer : layers) {
-    if (fs::exists(layer.path)) return layer.path.string();
+    if (fs::exists(layer.path)) returnLog(layer.path.string());
   }
-  return layers.back().path.string();
+  returnLog(layers.back().path.string());
+
+#undef returnLog
 }

@@ -21,6 +21,7 @@
 #include "ui/LoadingCircle.hpp"
 #include "utils/ModIndex.hpp"
 #include "utils/OnlineModsIndex.hpp"
+#include "utils/ModArchiveInstaller.hpp"
 #include "utils/utils.hpp"
 #include <QComboBox>
 #include <QMouseEvent>
@@ -35,9 +36,6 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QTimer>
 #include <QUrlQuery>
-#include <string_view>
-#include <archive.h>
-#include <archive_entry.h>
 #include "utils/FileDownloader.hpp"
 extern "C" {
 #include <lexbor/html/parser.h>
@@ -50,115 +48,6 @@ extern "C" {
 // fuck you windows in particular
 #undef min
 #undef max
-
-namespace {
-bool isSafeArchivePath(const char* filename) {
-  const std::filesystem::path path(filename);
-  if (path.is_absolute()) {
-    return false;
-  }
-  for (const auto& component : path) {
-    if (component == "..") {
-      return false;
-    }
-  }
-  return true;
-}
-
-int countArchiveEntries(const char* archiveName) {
-  auto* archive = archive_read_new();
-  archive_read_support_filter_all(archive);
-  archive_read_support_format_all(archive);
-  if (archive_read_open_filename(archive, archiveName, 10240) != ARCHIVE_OK) {
-    archive_read_free(archive);
-    return -1;
-  }
-
-  int count = 0;
-  archive_entry* entry = nullptr;
-  while (archive_read_next_header(archive, &entry) == ARCHIVE_OK) {
-    ++count;
-    archive_read_data_skip(archive);
-  }
-  const int result = archive_read_free(archive);
-  return result == ARCHIVE_OK ? count : -1;
-}
-
-template <typename F>
-int extractArchive(const char* archiveName, const char* extractDirectory,
-                   F&& callback, std::string& error) {
-  auto* archive = archive_read_new();
-  archive_read_support_filter_all(archive);
-  archive_read_support_format_all(archive);
-  if (archive_read_open_filename(archive, archiveName, 10240) != ARCHIVE_OK) {
-    error = archive_error_string(archive);
-    archive_read_free(archive);
-    return -1;
-  }
-
-  auto* disk = archive_write_disk_new();
-  archive_write_disk_set_options(
-      disk, ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_PERM |
-                ARCHIVE_EXTRACT_ACL | ARCHIVE_EXTRACT_FFLAGS |
-                ARCHIVE_EXTRACT_SECURE_SYMLINKS);
-  archive_write_disk_set_standard_lookup(disk);
-
-  const std::filesystem::path destination(extractDirectory);
-  archive_entry* entry = nullptr;
-  int result = ARCHIVE_OK;
-  while ((result = archive_read_next_header(archive, &entry)) == ARCHIVE_OK) {
-    const char* filename = archive_entry_pathname(entry);
-    if (filename == nullptr || !isSafeArchivePath(filename)) {
-      error = "Archive contains an unsafe path.";
-      result = ARCHIVE_FATAL;
-      break;
-    }
-    const std::string memberName(filename);
-
-    const auto outputPath = destination / std::filesystem::path(memberName);
-    archive_entry_set_pathname(entry, outputPath.string().c_str());
-    result = archive_write_header(disk, entry);
-    if (result < ARCHIVE_WARN) {
-      error = archive_error_string(disk);
-      break;
-    }
-
-    const void* buffer = nullptr;
-    size_t size = 0;
-    la_int64_t offset = 0;
-    int readResult = ARCHIVE_OK;
-    while ((readResult = archive_read_data_block(archive, &buffer, &size,
-                                                 &offset)) == ARCHIVE_OK) {
-      if (archive_write_data(disk, buffer, size) < 0) {
-        error = archive_error_string(disk);
-        result = ARCHIVE_FATAL;
-        break;
-      }
-    }
-    if (result == ARCHIVE_FATAL) {
-      break;
-    }
-    if (readResult != ARCHIVE_EOF) {
-      error = archive_error_string(archive);
-      result = ARCHIVE_FATAL;
-      break;
-    }
-    result = archive_write_finish_entry(disk);
-    if (result < ARCHIVE_WARN) {
-      error = archive_error_string(disk);
-      break;
-    }
-    callback(memberName.c_str());
-  }
-
-  if (result != ARCHIVE_EOF && result >= ARCHIVE_WARN && error.empty()) {
-    error = archive_error_string(archive);
-  }
-  archive_write_free(disk);
-  archive_read_free(archive);
-  return error.empty() ? 0 : -1;
-}
-}
 
 class OnlineModDownloader : public QObject {
   Q_OBJECT
@@ -567,97 +456,66 @@ public:
         }
         // set extract folder to a subdirectory
         auto extractDir = QDir(storageDir.filePath(QString::fromStdString(modName).replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_")));
-        std::string modDir = "";
+        try {
+          const auto result = ModArchiveInstaller::installFromArchive(
+              filePath, extractDir.path(),
+              [self](int extractedFiles, int totalFiles) {
+                QMetaObject::invokeMethod(
+                    qApp,
+                    [self, extractedFiles, totalFiles]() {
+                      if (!self) return;
+                      self->m_progressBar->setRange(0, totalFiles);
+                      self->m_progressBar->setValue(extractedFiles);
+                    },
+                    Qt::QueuedConnection);
+              });
 
-        auto fp = filePath.toUtf8();
+          if (!result.installed) {
+            QMetaObject::invokeMethod(qApp, [self, extractDir]() {
+              if (!self) return;
+              self->m_statusLabel->setText(
+                  tr("The downloaded mod does not contain a recognizable Ren'Py game structure. Please check the extracted folder at %1 for installation instructions.")
+                      .arg(extractDir.path()));
+              QDesktopServices::openUrl(QUrl::fromLocalFile(extractDir.path()));
+              self->finishTask();
+            }, Qt::QueuedConnection);
+            return;
+          }
 
-        // get the number of files in the archive
-        // purely for progress bar purpose
-
-        const int numFiles = countArchiveEntries(fp.constData());
-        if (numFiles < 0) {
+          QFile::remove(filePath);
           QMetaObject::invokeMethod(qApp, [self]() {
             if (!self) return;
-            self->m_statusLabel->setText(tr("Could not open the downloaded archive."));
-            self->finishTask();
-          }, Qt::QueuedConnection);
-          return;
-        }
-
-        QMetaObject::invokeMethod(qApp, [self, numFiles]() {
-          if (!self) return;
-          self->m_progressBar->setRange(0, numFiles);
-        }, Qt::QueuedConnection);
-
-        std::string error;
-        int extractedFiles = 0;
-        const int result = extractArchive(
-          fp.constData(), extractDir.path().toUtf8().constData(),
-          [self, &modDir, &extractedFiles, &extractDir](const char* filename) {
-          // if file name of fp is either "scripts.rpa" or "script.rpyc", 
-          // set modDir to the grandparent folder
-          std::string_view fpv(filename);
-          if (fpv.ends_with("scripts.rpa") || fpv.ends_with("script.rpyc")) {
-            std::filesystem::path fp(filename);
-            modDir = extractDir.filePath(QString::fromStdString(fp.parent_path().parent_path().string())).toStdString();
-          } else if (fpv.ends_with("vcmeta.json")) { // this file sits at the root folder
-            std::filesystem::path fp(filename);
-            modDir = extractDir.filePath(QString::fromStdString(fp.parent_path().string())).toStdString();
-          }
-          extractedFiles++;
-          const int progress = extractedFiles;
-          QMetaObject::invokeMethod(qApp, [self, progress]() {
-            if (self) self->m_progressBar->setValue(progress);
-          }, Qt::QueuedConnection);
-        }, error);
-        if (result != 0) {
-          QMetaObject::invokeMethod(qApp, [self, fallbackRoute, error]() {
-            if (!self) return;
-            self->m_statusLabel->setText(
-              tr("Could not extract the downloaded mod: %1")
-                  .arg(QString::fromStdString(error)));
-            fallbackRoute();
-          }, Qt::QueuedConnection);
-          return;
-        }
-
-        // if modDir is still empty, the archive possibly 
-        // does not contain a conventional renpy game packaging
-        //
-        // open the extracted folder and instruct user to install according to instructions if any
-
-        if (modDir.empty()) {
-          QMetaObject::invokeMethod(qApp, [self, extractDir]() {
-            if (!self) return;
-            self->m_statusLabel->setText(
-              tr("The downloaded mod does not contain a recognizable Ren'Py game structure. Please check the extracted folder at %1 for installation instructions.")
-                  .arg(extractDir.path()));
-            QDesktopServices::openUrl(QUrl::fromLocalFile(extractDir.path())); 
-            self->finishTask();
-          }, Qt::QueuedConnection);
-          return;
-        }
-
-        QFile::remove(filePath);
-        QMetaObject::invokeMethod(qApp, [self]() {
-          if (self) self->m_statusLabel->setText(tr("Installing..."));
-        }, Qt::QueuedConnection);
-
-        QMetaObject::invokeMethod(qApp, [self, fallbackRoute, modDir]() {
-          if (!self) return;
-          try {
-            ModsIndex::get()->installMod(modDir);
             self->m_progressBar->setValue(100);
             self->m_statusLabel->setText(tr("Download complete."));
             self->finishTask();
             self->closeDialog();
-          } catch (const std::exception& e) {
-            self->m_statusLabel->setText(
-              tr("Could not install the downloaded mod: %1")
-                  .arg(QString::fromStdString(e.what())));
-            fallbackRoute();
-          }
-        }, Qt::QueuedConnection);
+          }, Qt::QueuedConnection);
+        } catch (const ModArchiveInstaller::Error& error) {
+          QMetaObject::invokeMethod(
+              qApp, [self, fallbackRoute, errorMessage = error.what(),
+                     stage = error.stage]() {
+                if (!self) return;
+                const QString message =
+                    stage == ModArchiveInstaller::ErrorStage::Extraction
+                        ? tr("Could not extract the downloaded mod: %1")
+                              .arg(QString::fromStdString(errorMessage))
+                        : tr("Could not install the downloaded mod: %1")
+                              .arg(QString::fromStdString(errorMessage));
+                self->m_statusLabel->setText(message);
+                fallbackRoute();
+              },
+              Qt::QueuedConnection);
+        } catch (const std::exception& error) {
+          QMetaObject::invokeMethod(
+              qApp, [self, fallbackRoute, errorMessage = error.what()]() {
+                if (!self) return;
+                self->m_statusLabel->setText(
+                    tr("Could not extract the downloaded mod: %1")
+                        .arg(QString::fromStdString(errorMessage)));
+                fallbackRoute();
+              },
+              Qt::QueuedConnection);
+        }
       });
     });
     connect(m_downloader, &OnlineModDownloader::failed, this,

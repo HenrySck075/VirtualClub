@@ -370,17 +370,6 @@ Dialog::Dialog(const QString& title,
 
     anim->start(QVariantAnimation::DeleteWhenStopped);
   }
-
-  connect(this, &Dialog::closed, this, [this]() {
-    if (m_overlay) {
-      m_overlay->deleteLater();
-      m_overlay = nullptr;
-    }
-    m_enterEffectProgress = 0;
-    update();
-  });
-  
-
 }
 
 bool Dialog::eventFilter(QObject* watched, QEvent* event) {
@@ -459,8 +448,24 @@ void Dialog::closeEvent(QCloseEvent* event) {
     event->ignore();
     return;
   }
-  close();
+  //close();
   emit closed();
+  if (m_overlay) {
+    m_overlay->deleteLater();
+    m_overlay = nullptr;
+  }
+}
+void Dialog::hideEvent(QHideEvent* event) {
+  if (!allowClosing()) {
+    event->ignore();
+    return;
+  }
+  //close();
+  emit closed();
+  if (m_overlay) {
+    m_overlay->deleteLater();
+    m_overlay = nullptr;
+  }
 }
 void Dialog::paintEvent(QPaintEvent* /*event*/) {
   static const int titleBarHeight = TITLE_BAR_HEIGHT;
