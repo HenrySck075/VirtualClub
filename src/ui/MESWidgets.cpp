@@ -323,6 +323,7 @@ Dialog::Dialog(const QString& title,
   titleLabel->setFont(QFont("Quicksand", 11, QFont::ExtraBold));
   titleLabel->setStyleSheet("color: rgb(137, 35, 137); background: transparent;");
   titleLayout->addWidget(titleLabel);
+  connect(this, &QWidget::windowTitleChanged, titleLabel, &QLabel::setText);
 
   titleLayout->addStretch(1);
 
@@ -365,10 +366,24 @@ Dialog::Dialog(const QString& title,
       update(); 
     });
 
+    m_closeAnimation = new QVariantAnimation(this);
+    m_closeAnimation->setDuration(150);
+    m_closeAnimation->setKeyValueAt(0, 1.0);
+    m_closeAnimation->setKeyValueAt(1.0, 0.0);
+
+    
+    connect(m_closeAnimation, &QVariantAnimation::valueChanged, this, [anim](const QVariant &value) {
+      emit anim->valueChanged(value);
+    });
+    connect(m_closeAnimation, &QVariantAnimation::finished, this, [this]() {
+      m_readyToClose = true;
+      this->close();
+    });
+
     // Auto-delete when finished
     //connect(anim, &QVariantAnimation::finished, anim, &QObject::deleteLater);
 
-    anim->start(QVariantAnimation::DeleteWhenStopped);
+    anim->start();
   }
 }
 
@@ -448,24 +463,42 @@ void Dialog::closeEvent(QCloseEvent* event) {
     event->ignore();
     return;
   }
-  //close();
-  emit closed();
-  if (m_overlay) {
-    m_overlay->deleteLater();
-    m_overlay = nullptr;
-  }
+  if (!m_readyToClose) {
+    if (m_closeAnimation != nullptr && m_closeAnimation->currentValue()!=1.0) return; 
+    //close();
+    emit closed();
+    if (m_closeAnimation != nullptr) {
+      event->ignore();
+      m_closeAnimation->start();
+    } else {
+      m_readyToClose = true;
+    }
+    if (m_overlay) {
+      m_overlay->deleteLater();
+      m_overlay = nullptr;
+    }
+  } else {}
 }
 void Dialog::hideEvent(QHideEvent* event) {
   if (!allowClosing()) {
     event->ignore();
     return;
   }
-  //close();
-  emit closed();
-  if (m_overlay) {
-    m_overlay->deleteLater();
-    m_overlay = nullptr;
-  }
+  if (!m_readyToClose) {
+    if (m_closeAnimation != nullptr && m_closeAnimation->currentValue()!=1.0) return; 
+    //close();
+    emit closed();
+    if (m_closeAnimation != nullptr) {
+      event->ignore();
+      m_closeAnimation->start();
+    } else {
+      m_readyToClose = true;
+    }
+    if (m_overlay) {
+      m_overlay->deleteLater();
+      m_overlay = nullptr;
+    }
+  } else {}
 }
 void Dialog::paintEvent(QPaintEvent* /*event*/) {
   static const int titleBarHeight = TITLE_BAR_HEIGHT;

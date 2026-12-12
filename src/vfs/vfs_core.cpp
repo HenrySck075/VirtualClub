@@ -231,7 +231,26 @@ public:
       std::error_code error;
       const auto status = fs::status(resolved, error);
       if (error) return filesystemStatus(error);
-      if (fs::exists(status)) entries.push_back(std::move(entry));
+      if (fs::exists(status)) {
+        // populate entry.metadata
+        entry.metadata.isDirectory = fs::is_directory(status);
+        if (!entry.metadata.isDirectory) {
+          entry.metadata.size = fs::file_size(resolved, error);
+          if (error) return filesystemStatus(error);
+        }
+        const auto perms = status.permissions();
+        entry.metadata.isReadOnly = (perms & (fs::perms::owner_write | fs::perms::group_write |
+                                              fs::perms::others_write)) == fs::perms::none;
+        entry.metadata.permissions = static_cast<std::uint32_t>(perms) & 0777U;
+        entry.metadata.linkCount = 1;
+        const auto modified = fs::last_write_time(resolved, error);
+        if (!error) {
+          entry.metadata.modificationTime = toUnixSeconds(modified);
+          entry.metadata.accessTime = entry.metadata.changeTime = entry.metadata.modificationTime;
+        }
+
+        entries.push_back(std::move(entry));
+      }
     }
     return Status::Ok;
   }

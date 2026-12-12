@@ -27,6 +27,7 @@
 #include <QClipboard>
 #include <QFileDialog>
 #include <QLineEdit>
+#include <QKeyEvent>
 #include "../utils/EventFilters.hpp"
 
 namespace {
@@ -81,7 +82,7 @@ std::unordered_map<std::string, std::vector<unsigned char>> readArchiveEntry(
 class SSDCItem : public QWidget {
   Q_OBJECT
 signals:
-  void clicked();
+  void clicked(Qt::KeyboardModifiers modifiers);
 private:
   QPointer<PixmapWidget> m_thumbnail;
   QString m_name;
@@ -129,8 +130,7 @@ public:
 protected:
   void mouseReleaseEvent(QMouseEvent *event) override {
     if (event->button() == Qt::LeftButton) {
-      
-      emit clicked();
+      emit clicked(event->modifiers());
     }
 
     QWidget::mouseReleaseEvent(event);
@@ -167,6 +167,23 @@ class SaveSelectDialogContent : public DialogContent {
 
   QPointer<::ModInfoScreen> m_modInfoScreen;
 protected:
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    if (event->type() == QEvent::KeyPress ||
+        event->type() == QEvent::KeyRelease) {
+      auto *keyEvent = static_cast<QKeyEvent *>(event);
+      const bool shiftHeld =
+          event->type() == QEvent::KeyPress
+              ? keyEvent->key() == Qt::Key_Shift ||
+                    keyEvent->modifiers().testFlag(Qt::ShiftModifier)
+              : keyEvent->key() != Qt::Key_Shift &&
+                    keyEvent->modifiers().testFlag(Qt::ShiftModifier);
+      if (dialog())
+        dialog()->setWindowTitle(shiftHeld ? tr("Delete save")
+                                           : tr("Select save"));
+    }
+    return DialogContent::eventFilter(watched, event);
+  }
+
   void resizeEvent(QResizeEvent *event) override {
     emit resized();
   }
@@ -193,6 +210,7 @@ public:
   explicit SaveSelectDialogContent(const ModsIndex::Mod &mod,
                                    ModInfoScreen *mic)
     : m_mod(mod), m_modInfoScreen(mic) {
+    qApp->installEventFilter(this);
     auto saveDir = getRenpySaveDirectory() / mod.id;
     auto fallbackSaveDir = std::filesystem::path(mod.modPath) / "game" / "saves";
 
@@ -293,8 +311,33 @@ public:
 
         auto *item = new SSDCItem(thumbnailWidget,
                                   QString::fromStdString(saveName), dateTimeStr);
-        connect(item, &SSDCItem::clicked, this, [this, saveId]() {
-          if (m_modInfoScreen) {
+        connect(item, &SSDCItem::clicked, this,
+                [this, saveId, savePath, item,
+                 layout](Qt::KeyboardModifiers modifiers) {
+          if (modifiers.testFlag(Qt::ShiftModifier)) {
+            if (!modifiers.testFlag(Qt::AltModifier) &&
+                !Dialog::showActionDialog(
+                    dialog(), tr("Delete save?"),
+                    tr("Are you sure you want to delete this save?"),
+                    QString::fromStdString(savePath.filename().string()),
+                    Dialog::YesNo, true)) {
+              return;
+            }
+
+            std::error_code error;
+            if (!std::filesystem::remove(savePath, error)) {
+              const QString reason =
+                  error ? QString::fromStdString(error.message())
+                        : tr("The save file no longer exists.");
+              Dialog::showActionDialog(
+                  dialog(), tr("Error"),
+                  tr("Failed to delete the save: %1").arg(reason), QString(),
+                  Dialog::Confirm, true);
+              return;
+            }
+            layout->removeWidget(item);
+            item->deleteLater();
+          } else if (m_modInfoScreen) {
             m_modInfoScreen->play(QString::fromStdString(saveId));
             closeDialog();
           }
@@ -498,7 +541,10 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 
   m_playFromSaveButton = new Button(LucideIcons::rotate_cw_clock);
   connect(m_playFromSaveButton, &Button::clicked, [this](){
-    Dialog::showContentDialog(getMainWindow(), tr("Select save"), new SaveSelectDialogContent(m_displayingMod.value(), this), {860,600});
+    Dialog::showContentDialog(getMainWindow(), qApp->translate("SaveSelectDialogContent", "Select save"),
+                              new SaveSelectDialogContent(
+                                  m_displayingMod.value(), this),
+                              {860, 600});
   });
   m_playFromSaveButton->setText(tr("...from save"));
   m_playFromSaveButton->setToolTip(tr("Start the mod from save file"));

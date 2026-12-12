@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(VirtualClub VERSION 0.1.1 LANGUAGES C CXX)
+project(VirtualClub VERSION 0.1.2 LANGUAGES C CXX)
 # who tf uses modules here
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 

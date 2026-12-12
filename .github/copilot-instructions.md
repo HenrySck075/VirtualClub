@@ -46,3 +46,4 @@ Use Clang rather than MSVC. The CI configures with `clang`/`clang++` on Linux an
 - Put """"internal"""" classes inside implementation files.
 - Preserve platform guards and path conventions when touching process/VFS code. Windows uses WinFsp and Windows file APIs; Unix desktop uses FUSE 3; Android/Termux intentionally omit the VFS library path.
 - Do not move `assets/` into Qt resources: those files are intentionally deployed beside the executable so the launcher can load them as editable runtime content.
+- For `Dialog::showContentDialog` and `Dialog::showActionDialog`, the `parent` parameter (the first argument) is `getMainWindow()` for every instances outside outside of a `DialogContent`, and `dialog()` for those widgets.

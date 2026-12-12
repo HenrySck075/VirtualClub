@@ -74,7 +74,9 @@ private:
   bool m_allowClosing = true;
   friend class Dialog;
 protected:
-  // the stack "owns this pointer", so if you do weird stuff to it like delete then good luck handling the aftermath :)
+  /// A pointer to the parent [Dialog] that contains this content.
+  ///
+  /// the stack "owns this pointer", so if you do weird stuff to it like delete then good luck handling the aftermath :)
   Dialog* dialog() {return m_dialog;}
   void setAllowClosing(bool allowClosing);
 public:
@@ -154,6 +156,9 @@ private:
     DialogContent* m_content = nullptr;
     QLabel* m_closeButton = nullptr;
     bool m_allowClosing = true;
+
+    QVariantAnimation* m_closeAnimation = nullptr; 
+    bool m_readyToClose = false;
 };
 
 

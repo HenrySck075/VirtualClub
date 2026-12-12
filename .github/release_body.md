@@ -3,8 +3,8 @@
 - linux
 
 ## Install Instructions
-- Download & extract the archive corresponding to your platform (not the one labelled "Source code")
-- (for Windows users) run the 2 `.msi` files (one should say `vcredist` and another being `winfsp`)
+- Download & extract the archive corresponding to your platform (not the one labelled "Source code", nor the .sha, nor the update manifest)
+- (for Windows users) Run `bin/vc_redist.x64.exe` and `WinFsp-2.2.26323.msi` and complete the installation 
 - Run `VirtualClub(.exe)`
 - Complete the setup screen by selecting the path to the base game's folder
 - ???

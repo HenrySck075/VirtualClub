@@ -134,8 +134,8 @@ VFSPathResolver::getReadLayers(const std::string& path) const {
 }
 
 std::string VFSPathResolver::getPath(const std::string& path, bool write) const {
-  #define returnLog(...) {qDebug() << "[VFSPathResolver::getPath]" << path << (write ? "W" : "R") << "->" << __VA_ARGS__; return __VA_ARGS__;}
-
+  //#define returnLog(...) {qDebug() << "[VFSPathResolver::getPath]" << path << (write ? "W" : "R") << "->" << __VA_ARGS__; return __VA_ARGS__;}
+  #define returnLog(...) return __VA_ARGS__;
   const auto layers = getReadLayers(path);
   if (write) {
     if (isLauncherPatchPath(normalizePath(path))) {
