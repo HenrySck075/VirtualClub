@@ -80,12 +80,30 @@ static bool extractArchive(const QString& archivePath, const QString& destinatio
     const void* buffer = nullptr;
     std::size_t size = 0;
     std::int64_t offset = 0;
-    while (archive_read_data_block(input, &buffer, &size, &offset) == ARCHIVE_OK) {
+    int dataResult = ARCHIVE_OK;
+    while ((dataResult = archive_read_data_block(input, &buffer, &size, &offset)) == ARCHIVE_OK) {
+      if (offset < 0 || !file.seek(static_cast<qint64>(offset))) {
+        file.close();
+        archive_read_free(input);
+        return false;
+      }
       if (size > 0 && file.write(static_cast<const char*>(buffer), static_cast<qint64>(size)) != static_cast<qint64>(size)) {
         file.close();
         archive_read_free(input);
         return false;
       }
+    }
+    if (dataResult != ARCHIVE_EOF) {
+      std::cerr << archive_error_string(input) << std::endl;
+      file.close();
+      archive_read_free(input);
+      return false;
+    }
+    const la_int64_t fileSize = archive_entry_size(entry);
+    if (fileSize >= 0 && !file.resize(static_cast<qint64>(fileSize))) {
+      file.close();
+      archive_read_free(input);
+      return false;
     }
     file.close();
   }

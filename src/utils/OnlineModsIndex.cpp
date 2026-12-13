@@ -6,20 +6,43 @@
 
 #include <QRegularExpression>
 #include <QDebug>
-
+#include <QAbstractNetworkCache>
 
 #ifdef MVC_DEBUG
 #include <cpptrace/from_current_macros.hpp>
 #include <cpptrace/from_current.hpp>
 #endif
 
+
+OnlineIndex::OnlineIndex(QObject* parent) : QObject(parent)  {
+  m_nm = createNetworkAccessManager(this);
+
+  connect(m_nm, &QNetworkAccessManager::finished, this, [this](QNetworkReply* reply) {
+    // check if content type is not a media type (we only refreshes mods list cache we dont need to clear media caches too)
+    if (reply->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("image/")) {
+      return;
+    }
+    const auto url = reply->url();
+    m_requestedUrls.push_front(url);
+  });
+}
+
+void OnlineIndex::refresh() {
+  if (m_nm) {
+    auto cache = m_nm->cache();
+    if (cache) {
+      while (!m_requestedUrls.empty()) {
+        cache->remove(m_requestedUrls.front());
+        m_requestedUrls.pop_front();
+      }
+    }
+  }
+}
+
 ///////////////
 
 FullFetchIndex::FullFetchIndex(QObject *parent)
-  : OnlineIndex(parent) {
-    
-    m_nm = createNetworkAccessManager(this);
-  }
+  : OnlineIndex(parent) {}
 
 QFuture<std::vector<OnlineMod>> FullFetchIndex::getMods(OnlineIndex::QueryConfig config) {
   if (m_modsList.empty()) {
@@ -192,6 +215,14 @@ void FullFetchIndex::createSortedListIfAbsent(ListSorting sort) {
 }
 
 
+void FullFetchIndex::refresh() {
+  m_baseModsList.clear();
+  m_modsList.clear();
+  m_fetched = false;
+  OnlineIndex::refresh();
+}
+
+
 //////////////////////
 
 std::chrono::sys_days parseIso8601(std::string dt, std::string format = "%Y-%m-%dT%H:%M:%S") {
@@ -283,6 +314,15 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
       if (imageFile.is_string()) {
         imageUrl = "https://virtualclub.pages.dev/images/" + imageFile.get<std::string>();
       }
+
+      auto screenshots = item["screenshots"];
+      std::vector<std::string> screenshotUrls;
+      if (screenshots.is_array()) {
+        for (auto& s : screenshots) {
+          screenshotUrls.push_back("https://virtualclub.pages.dev/images/screenshots/" + s.get<std::string>());
+        }
+      }
+
       std::optional<std::chrono::sys_days> creationDate = 
         item["date"] == "" ? std::nullopt : std::make_optional(parseIso8601(item["date"].get<std::string>(), "%Y-%m-%d"));
       auto lastUpdated = item["updated"].is_null() ? creationDate : parseIso8601(item["updated"].get<std::string>(), "%Y-%m-%d");
@@ -292,7 +332,7 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
         .author = item["developer"],
         .version = "",
         .imageUrl = imageUrl,
-        .screenshotImageUrls = {},
+        .screenshotImageUrls = screenshotUrls,
         .url = item["downloadUrl"],
 
         .creationDate = creationDate,

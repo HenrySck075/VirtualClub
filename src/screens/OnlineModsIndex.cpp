@@ -865,6 +865,13 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
   });
   headerLayout->addWidget(backButton);
 
+  auto* refreshButton = new IconButton(LucideIcons::refresh_cw);
+  connect(refreshButton, &IconButton::clicked, [this](){
+    this->m_currentIndex->refresh();
+    queryIndex();
+  });
+  headerLayout->addWidget(refreshButton);
+
   auto* searchBar = new QLineEdit(header);
   addRetranslateCallback(this, [searchBar, this] { 
     searchBar->setPlaceholderText(tr("Search mods"));
@@ -1061,7 +1068,9 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
   footerLayout->addWidget(lastPageBtn);
 
   // tooltip for nav buttons
-  addRetranslateCallback(this, [firstPageBtn, prevPageBtn, nextPageBtn, lastPageBtn]{
+  addRetranslateCallback(this, [=]{
+    backButton->setToolTip(tr("Back"));
+    refreshButton->setToolTip(tr("Refresh"));
     firstPageBtn->setToolTip(tr("First page"));
     prevPageBtn->setToolTip(tr("Previous page"));
     nextPageBtn->setToolTip(tr("Next page"));
@@ -1069,7 +1078,7 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
   });
 
 
-  connect(this, &OnlineModsIndexScreen::pageNumberUpdated, [pageInput, firstPageBtn, prevPageBtn, nextPageBtn, lastPageBtn, this](){
+  connect(this, &OnlineModsIndexScreen::pageNumberUpdated, [=, this](){
     auto nv = m_page;
     pageInput->setText(QString::number(nv + 1));
     queryIndex();
@@ -1096,12 +1105,19 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
     totalPagesLabel->setText(QString("of %1, showing").arg(m_totalPages));
     updateModsCountLabel();
   });
+
+  connect(this, &OnlineModsIndexScreen::indexQuerying, [=](bool querying) {
+    refreshButton->setEnabled(!querying);
+    indexSelector->setEnabled(!querying);
+    sortSelector->setEnabled(!querying);
+  });
 }
 
 void OnlineModsIndexScreen::queryIndex() {
   if (m_currentIndex != nullptr) {
     if (m_container) m_container->setCurrentWidget(m_placeholderWidget);
     if (m_footer) m_footer->hide();
+    emit indexQuerying(true);
     m_currentIndex->getMods({
       .page = m_page, .perPage = m_perPage, .sorting = m_sort,
       .searchQuery = m_searchQuery
@@ -1128,9 +1144,11 @@ void OnlineModsIndexScreen::queryIndex() {
         m_container->setCurrentWidget(m_scrollArea);
       }
       if (m_footer && m_totalItems > m_perPage) m_footer->show();
+      emit indexQuerying(false);
     }).onFailed(this, [this](const std::exception& e){
       m_exceptionLabel->setText(QString("Failed to fetch mods: %1").arg(e.what()));
       if (m_container) m_container->setCurrentWidget(m_exceptionWidget);
+      emit indexQuerying(false);
     });
   }
 }

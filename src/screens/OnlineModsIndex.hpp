@@ -48,6 +48,9 @@ signals:
   void totalItemsUpdated();
   void pageNumberUpdated();
   void perPageNumberUpdated();
+
+  void indexQuerying(bool querying);
+
 protected:
   void queryIndex();
 

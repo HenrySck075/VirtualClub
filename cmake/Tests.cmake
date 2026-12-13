@@ -2,46 +2,47 @@ include(CTest)
 
 if(BUILD_TESTING)
   find_package(Qt6 REQUIRED COMPONENTS Test)
+  if (OFF)
+    set(MVC_RENPY_TEST_SDK_DIR "${CMAKE_BINARY_DIR}/_deps/renpy-6.99.2-sdk")
+    set(MVC_RENPY_TEST_BASE "${CMAKE_SOURCE_DIR}/tests/subject/base")
+    set(MVC_RENPY_STAMP_FILE "${CMAKE_BINARY_DIR}/_deps/renpy-6.99.2-assets.stamp")
 
-  set(MVC_RENPY_TEST_SDK_DIR "${CMAKE_BINARY_DIR}/_deps/renpy-6.99.2-sdk")
-  set(MVC_RENPY_TEST_BASE "${CMAKE_SOURCE_DIR}/tests/subject/base")
-  set(MVC_RENPY_STAMP_FILE "${CMAKE_BINARY_DIR}/_deps/renpy-6.99.2-assets.stamp")
+    set(MVC_SDK_DEPS "")
+    if(NOT EXISTS "${MVC_RENPY_TEST_SDK_DIR}/renpy.py")
+      include(ExternalProject)
+      ExternalProject_Add(mvc_renpy_6992_test_sdk
+        URL "https://www.renpy.org/dl/6.99.2/renpy-6.99.2-sdk.zip"
+        SOURCE_DIR "${MVC_RENPY_TEST_SDK_DIR}"
+        UPDATE_DISCONNECTED TRUE
+        CONFIGURE_COMMAND ""
+        BUILD_COMMAND ""
+        INSTALL_COMMAND ""
+      )
+      list(APPEND MVC_SDK_DEPS mvc_renpy_6992_test_sdk)
+    endif()
 
-  set(MVC_SDK_DEPS "")
-  if(NOT EXISTS "${MVC_RENPY_TEST_SDK_DIR}/renpy.py")
-    include(ExternalProject)
-    ExternalProject_Add(mvc_renpy_6992_test_sdk
-      URL "https://www.renpy.org/dl/6.99.2/renpy-6.99.2-sdk.zip"
-      SOURCE_DIR "${MVC_RENPY_TEST_SDK_DIR}"
-      UPDATE_DISCONNECTED TRUE
-      CONFIGURE_COMMAND ""
-      BUILD_COMMAND ""
-      INSTALL_COMMAND ""
+    add_custom_command(
+      OUTPUT "${MVC_RENPY_STAMP_FILE}"
+      DEPENDS ${MVC_SDK_DEPS}
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${MVC_RENPY_TEST_BASE}"
+      COMMAND "${CMAKE_COMMAND}" -E copy_directory
+              "${MVC_RENPY_TEST_SDK_DIR}/lib"
+              "${MVC_RENPY_TEST_BASE}/lib"
+      COMMAND "${CMAKE_COMMAND}" -E copy_directory
+              "${MVC_RENPY_TEST_SDK_DIR}/renpy"
+              "${MVC_RENPY_TEST_BASE}/renpy"
+      COMMAND "${CMAKE_COMMAND}" -E copy
+              "${MVC_RENPY_TEST_SDK_DIR}/renpy.py"
+              "${MVC_RENPY_TEST_BASE}/renpy.py"
+      COMMAND "${CMAKE_COMMAND}" -E touch "${MVC_RENPY_STAMP_FILE}"
+      COMMENT "Preparing Ren'Py test assets (once)"
+      VERBATIM
     )
-    list(APPEND MVC_SDK_DEPS mvc_renpy_6992_test_sdk)
+
+    add_custom_target(mvc_prepare_test_assets
+      DEPENDS "${MVC_RENPY_STAMP_FILE}"
+    )
   endif()
-
-  add_custom_command(
-    OUTPUT "${MVC_RENPY_STAMP_FILE}"
-    DEPENDS ${MVC_SDK_DEPS}
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${MVC_RENPY_TEST_BASE}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${MVC_RENPY_TEST_SDK_DIR}/lib"
-            "${MVC_RENPY_TEST_BASE}/lib"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${MVC_RENPY_TEST_SDK_DIR}/renpy"
-            "${MVC_RENPY_TEST_BASE}/renpy"
-    COMMAND "${CMAKE_COMMAND}" -E copy
-            "${MVC_RENPY_TEST_SDK_DIR}/renpy.py"
-            "${MVC_RENPY_TEST_BASE}/renpy.py"
-    COMMAND "${CMAKE_COMMAND}" -E touch "${MVC_RENPY_STAMP_FILE}"
-    COMMENT "Preparing Ren'Py test assets (once)"
-    VERBATIM
-  )
-
-  add_custom_target(mvc_prepare_test_assets
-    DEPENDS "${MVC_RENPY_STAMP_FILE}"
-  )
 
   qt_add_executable(VirtualClub-Tests
     tests/main.cpp
@@ -93,7 +94,7 @@ endif()
     target_link_libraries(VirtualClub-Tests PRIVATE cpptrace::cpptrace)
   endif()
 
-  add_dependencies(VirtualClub-Tests mvc_prepare_test_assets)
+  #add_dependencies(VirtualClub-Tests mvc_prepare_test_assets)
   set_target_properties(VirtualClub-Tests PROPERTIES
         AUTOMOC ON
         AUTOUIC ON

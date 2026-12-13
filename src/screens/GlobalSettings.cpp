@@ -169,6 +169,7 @@ GlobalSettingsScreen::GlobalSettingsScreen(Router *router, QWidget *parent) : QW
   auto* channel = new QComboBox(content);
   channel->addItem(tr("Stable"), "stable");
   channel->addItem(tr("Nightly"), "nightly");
+  channel->setPlaceholderText(tr("Local"));
   channel->setCurrentIndex(channel->findData(
       QSettings().value(GSTK_UPDATE_CHANNEL, QStringLiteral(MVC_CHANNEL)).toString()));
   updateLayout->addWidget(channel);
