@@ -288,7 +288,9 @@ QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
         .imageUrl = baseImageUrl
                     +item["thumbnail"].get<std::string>(),
         .screenshotImageUrls = screenshots,
+
         .url = item["download_link"],
+        .alternativeUrls = {},
 
         .creationDate = parseIso8601(item["created"].get<std::string>()),
         .lastUpdated = parseIso8601(item["updated"].get<std::string>())
@@ -323,6 +325,16 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
         }
       }
 
+      auto alternativeUrlsObj = item["alternative"];
+      std::unordered_map<std::string, std::string> alternativeUrls;
+      if (alternativeUrlsObj.is_object()) {
+        for (auto& [key, value] : alternativeUrlsObj.items()) {
+          if (value.is_string()) {
+            alternativeUrls[key] = value.get<std::string>();
+          }
+        }
+      }
+
       std::optional<std::chrono::sys_days> creationDate = 
         item["date"] == "" ? std::nullopt : std::make_optional(parseIso8601(item["date"].get<std::string>(), "%Y-%m-%d"));
       auto lastUpdated = item["updated"].is_null() ? creationDate : parseIso8601(item["updated"].get<std::string>(), "%Y-%m-%d");
@@ -333,7 +345,9 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
         .version = "",
         .imageUrl = imageUrl,
         .screenshotImageUrls = screenshotUrls,
+
         .url = item["downloadUrl"],
+        .alternativeUrls = alternativeUrls,
 
         .creationDate = creationDate,
         .lastUpdated = lastUpdated

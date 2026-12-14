@@ -152,6 +152,9 @@ void Button::paintEvent(QPaintEvent* event) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
+    QStyleOptionButton opt;
+    opt.initFrom(this);
+
     // 1. Draw Background
     QColor bgColor = QColorConstants::Transparent;
     if (isEnabled()) {

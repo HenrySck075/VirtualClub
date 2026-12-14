@@ -549,7 +549,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   m_playFromSaveButton->setToolTip(tr("Start the mod from save file"));
   contentLayout->addWidget(m_playFromSaveButton);
 
-  auto copyButton = new Button(tr("Copy"), LucideIcons::copy);
+  auto copyButton = new Button(tr("Create copy"), LucideIcons::copy);
   connect(copyButton, &Button::clicked, this, [this](){
     if (m_mod.has_value()) {
       auto mod = m_mod.value();
@@ -651,9 +651,9 @@ void ModInfoScreen::updatePlaytimeLabel() {
 
 void ModInfoScreen::onOpenModDirClicked() {
   /*
-  if (m_displayingMod.has_value()) {
-    SessionManager::mount(m_displayingMod.value());
-    auto path = SessionManager::mountPathOf(m_displayingMod->id);
+  if (m_mod.has_value()) {
+    SessionManager::mount(m_mod.value());
+    auto path = SessionManager::mountPathOf(m_mod->id);
     // open the directory
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
   }*/ 
@@ -667,18 +667,18 @@ void ModInfoScreen::onPlayButtonClicked() {
 }
 void ModInfoScreen::play(const QString& saveId) {
 #ifdef MVC_VFS_AVAILABLE
-  if (m_displayingMod.has_value()) {
-    ModsIndex::Mod currentMod = m_displayingMod.value();
+  if (m_mod.has_value()) {
+    ModsIndex::Mod currentMod = m_mod.value();
     QPointer<ModInfoScreen> screen(this);
     try {
-      SessionManager::launch(m_displayingMod.value(), [screen, currentMod](){
-      if (!screen || !screen->m_displayingMod.has_value() ||
-          currentMod != screen->m_displayingMod.value()) return;
+      SessionManager::launch(m_mod.value(), [screen, currentMod](){
+      if (!screen || !screen->m_mod.has_value() ||
+          currentMod != screen->m_mod.value()) return;
         screen->setMutationWidgetsEnabled(false);
         screen->setWindowTitle(QString::fromStdString(currentMod.name)+" [Playing]");
       }, [screen,currentMod](){
-        if (!screen || !screen->m_displayingMod.has_value() ||
-            currentMod != screen->m_displayingMod.value()) return;
+        if (!screen || !screen->m_mod.has_value() ||
+            currentMod != screen->m_mod.value()) return;
         screen->setMutationWidgetsEnabled(true);
         screen->setWindowTitle(QString::fromStdString(currentMod.name));
         screen->updatePlaytimeLabel();

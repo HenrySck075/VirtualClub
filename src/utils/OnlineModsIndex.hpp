@@ -14,7 +14,11 @@ struct OnlineMod {
 
   std::string imageUrl;
   std::vector<std::string> screenshotImageUrls;
+
+  // Download URL
   std::string url;
+  // Other versions: {"version name": "download url"}
+  std::unordered_map<std::string, std::string> alternativeUrls;
 
   std::optional<std::chrono::sys_days> creationDate;
   std::optional<std::chrono::sys_days> lastUpdated;

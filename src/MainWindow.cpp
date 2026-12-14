@@ -16,6 +16,7 @@
 #include "screens/GlobalSettings.hpp"
 #include "screens/ModInfo.hpp"
 #include "screens/Mods.hpp"
+#include "screens/OnlineModInfo.hpp"
 #include "screens/OnlineModsIndex.hpp"
 #include "screens/Settings.hpp"
 #include "screens/SwitchUserDialog.hpp"
@@ -104,9 +105,8 @@ void MainWindow::initUI() {
   m_router->addFixedRoute("/home/about", new AboutScreen(m_router), transitionHandler);
   addNavigationItem(LucideIcons::library, "Mods", SidebarPosition::Top, "/mods", new ModsScreen(m_router));
   m_router->addFixedRoute("/mods/online", new OnlineModsIndexScreen(m_router), transitionHandler);
-  m_router->addRoute("/mods/online/info", [this](const RouteParams& params, const std::any& additional) {
-    // create OnlineModsInfoScreen in here. additional is the online mod info object
-    return new QWidget();
+  m_router->addRoute("/mods/online/info", [this](const RouteParams&, const std::any& additional) {
+    return new OnlineModInfoScreen(m_router, std::any_cast<OnlineMod>(additional));
   }, transitionHandler);
   m_router->addRoute("/mods/:id", [this](const RouteParams& params) {
     auto a = new ModInfoScreen(m_router);
