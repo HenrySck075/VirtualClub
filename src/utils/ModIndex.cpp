@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <QStandardPaths>
+#include <qsettings.h>
 #include <stdexcept>
 #include <utility>
 #include "RenpyArchive.hpp"
@@ -333,6 +334,34 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path) {
   emit modInstalled(mod);
   return mod;
 }
+
+
+ModsIndex::Mod ModsIndex::installMod(const Mod& mod) {
+  const auto id = generate_uuid_v4();
+
+  // copy icons images under the new id
+  auto iconsDir = std::filesystem::path(
+    QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString()
+  ) / "icons";
+  auto originalIcon = iconsDir / (mod.id + ".png");
+  auto scaledIcon = iconsDir / (mod.id + ".scaled.png");
+  auto newOriginalIcon = iconsDir / (id + ".png");
+  auto newScaledIcon = iconsDir / (id + ".scaled.png");
+  std::error_code ec;
+  std::filesystem::copy_file(originalIcon, newOriginalIcon, std::filesystem::copy_options::overwrite_existing, ec);
+  if (ec) qWarning() << "ModsIndex::installMod: could not copy original icon:" << QString::fromStdString(ec.message());
+  ec.clear();
+  std::filesystem::copy_file(scaledIcon, newScaledIcon, std::filesystem::copy_options::overwrite_existing, ec);
+  if (ec) qWarning() << "ModsIndex::installMod: could not copy scaled icon:" << QString::fromStdString(ec.message());
+
+  Mod newMod = mod;
+  newMod.id = id;
+  newMod.name += " (Copy)";
+  m_modsList.push_back(newMod);
+  emit modInstalled(newMod);
+  return newMod;
+}
+
 void ModsIndex::removeMod(Mod& mod) {
   const auto modId = mod.id;
   auto i = std::find(m_modsList.begin(), m_modsList.end(), mod);
@@ -355,6 +384,21 @@ void ModsIndex::removeMod(Mod& mod) {
   std::filesystem::remove(scaledIcon, ec);
   if (ec) qWarning() << "ModsIndex::removeMod: could not remove scaled icon:" << QString::fromStdString(ec.message());
   
+  // If the mod is stored inside the launcher's storage, 
+  // check if the remaining installed mods also points to the same directory,
+  // and only also delete it when none do
+
+  QSettings settings;
+  auto modPath = std::filesystem::path(mod.modPath);
+  if (modPath.string().find(settings.value(GSTK_STORAGE_PATH).toString().toStdString()) == 0) {
+    bool anyOtherModUsesSamePath = std::any_of(m_modsList.begin(), m_modsList.end(), [&modPath](const Mod& otherMod) {
+      return std::filesystem::path(otherMod.modPath) == modPath;
+    });
+    if (!anyOtherModUsesSamePath) {
+      std::filesystem::remove_all(modPath, ec);
+      if (ec) qWarning() << "ModsIndex::removeMod: could not remove mod directory:" << QString::fromStdString(ec.message());
+    }
+  }
 
   emit modRemoved(QString::fromStdString(modId));
 }

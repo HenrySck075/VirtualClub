@@ -504,9 +504,9 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   auto* idClickFilter = new ClickEventFilter(m_modIdLabel);
   m_modIdLabel->installEventFilter(idClickFilter);
   connect(idClickFilter, &ClickEventFilter::clicked, this, [this]() {
-    if (!m_displayingMod) return;
+    if (!m_mod) return;
     QApplication::clipboard()->setText(
-        QString::fromStdString(m_displayingMod->id));
+        QString::fromStdString(m_mod->id));
   });
   headerLayout2->addWidget(m_modIdLabel);
 
@@ -539,16 +539,25 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   connect(m_playButton, &Button::clicked, this, &ModInfoScreen::onPlayButtonClicked);
   contentLayout->addWidget(m_playButton); 
 
-  m_playFromSaveButton = new Button(LucideIcons::rotate_cw_clock);
+  m_playFromSaveButton = new Button(tr("...from save"), LucideIcons::rotate_cw_clock);
   connect(m_playFromSaveButton, &Button::clicked, [this](){
     Dialog::showContentDialog(getMainWindow(), qApp->translate("SaveSelectDialogContent", "Select save"),
                               new SaveSelectDialogContent(
-                                  m_displayingMod.value(), this),
+                                  m_mod.value(), this),
                               {860, 600});
   });
-  m_playFromSaveButton->setText(tr("...from save"));
   m_playFromSaveButton->setToolTip(tr("Start the mod from save file"));
   contentLayout->addWidget(m_playFromSaveButton);
+
+  auto copyButton = new Button(tr("Copy"), LucideIcons::copy);
+  connect(copyButton, &Button::clicked, this, [this](){
+    if (m_mod.has_value()) {
+      auto mod = m_mod.value();
+      auto newMod = ModsIndex::get()->installMod(mod);
+      m_router->navigate(QString("/mods/%1").arg(QString::fromStdString(newMod.id)));
+    }
+  });
+  contentLayout->addWidget(copyButton);
 
   m_deleteButton = new Button(tr("Uninstall"), LucideIcons::trash);
   connect(m_deleteButton, &Button::clicked, this, &ModInfoScreen::onDeleteButtonClicked);
@@ -561,9 +570,9 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 
   auto openMountDirButton = new Button(tr("Open mount folder"),LucideIcons::folder_open_dot);
   connect(openMountDirButton, &Button::clicked, this, [this](){
-    if (m_displayingMod.has_value()) {
-      SessionManager::mount(m_displayingMod.value());
-      auto path = SessionManager::mountPathOf(m_displayingMod->id);
+    if (m_mod.has_value()) {
+      SessionManager::mount(m_mod.value());
+      auto path = SessionManager::mountPathOf(m_mod->id);
       // open the directory
       QDesktopServices::openUrl(QUrl::fromLocalFile(path));
     }
@@ -573,8 +582,8 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 
   auto createShortcutButton = new Button(tr("Create shortcut"), LucideIcons::file_symlink);
   connect(createShortcutButton, &Button::clicked, this, [this](){
-    if (m_displayingMod.has_value()) {
-      auto mod = m_displayingMod.value();
+    if (m_mod.has_value()) {
+      auto mod = m_mod.value();
       auto launchArgument = QString("--mod %1").arg(QString::fromStdString(mod.id));
       auto iconPath = QString::fromStdString(mod.getIconPath());
       if (createDesktopShortcut(QString::fromStdString(mod.name), launchArgument, iconPath)) {
@@ -623,8 +632,8 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 }
 
 void ModInfoScreen::updatePlaytimeLabel() {
-  if (m_displayingMod.has_value() && m_playtimeLabel) {
-    auto playtime = m_displayingMod->getPlaytime();
+  if (m_mod.has_value() && m_playtimeLabel) {
+    auto playtime = m_mod->getPlaytime();
     if (playtime.has_value()) {
       auto [playtimeRaw, playtimeActive] = playtime.value();
       // use the active time for display
@@ -648,8 +657,8 @@ void ModInfoScreen::onOpenModDirClicked() {
     // open the directory
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
   }*/ 
-  if (m_displayingMod.has_value()) {
-    QDesktopServices::openUrl(QString::fromStdString(m_displayingMod->modPath));
+  if (m_mod.has_value()) {
+    QDesktopServices::openUrl(QString::fromStdString(m_mod->modPath));
   }
 }
 
@@ -690,16 +699,16 @@ void ModInfoScreen::onDeleteButtonClicked() {
     Dialog::YesNo,
     true
   )) {
-    ModsIndex::get()->removeMod(m_displayingMod.value());
-    emit modUninstalled(m_displayingMod->id); 
+    ModsIndex::get()->removeMod(m_mod.value());
+    emit modUninstalled(m_mod->id); 
     m_router->navigate("/mods");
   }
 }
 
 void ModInfoScreen::onEditButtonClicked() {
-  if (!m_displayingMod) return;
+  if (!m_mod) return;
   Dialog::showContentDialog(getMainWindow(), tr("Edit mod metadata"),
-                            new EditModDialogContent(m_displayingMod.value(), this),
+                            new EditModDialogContent(m_mod.value(), this),
                             {520, 520});
 }
 
@@ -713,9 +722,13 @@ void ModInfoScreen::setMutationWidgetsEnabled(bool enabled) {
 }
 
 void ModInfoScreen::setDisplayingMod(const ModsIndex::Mod& mod) {
+  // legacy feature recycled for the ui part of mod updating
+  // so obviously we have to disallow setting it to a different mod
+  if (m_mod.has_value() && mod.id != m_mod->id) return;
+
   bool isPlaying = SessionManager::isPlaying(mod.id);
   setWindowTitle(QString::fromStdString(mod.name) + (isPlaying ? " [Playing]" : ""));
-  m_displayingMod = mod;
+  m_mod = mod;
   QPixmap pixmap(QString::fromStdString(mod.getIconPath()));
   m_modIconLabel->setPixmap(pixmap);
 
@@ -723,11 +736,10 @@ void ModInfoScreen::setDisplayingMod(const ModsIndex::Mod& mod) {
   m_modVersionLabel->setText(tr("Version: %1").arg(QString::fromStdString(mod.version)));
   m_modIdLabel->setText(tr("ID: %1").arg(QString::fromStdString(mod.id)));
 
-  m_developerModeSwitch->setChecked(m_displayingMod->enableDeveloper);
-  m_forceRecompileSwitch->setChecked(m_displayingMod->forceRecompile);
+  m_developerModeSwitch->setChecked(m_mod->enableDeveloper);
+  m_forceRecompileSwitch->setChecked(m_mod->forceRecompile);
 
-#ifdef MVC_VFS_AVAILABLE
-  
+#ifdef MVC_VFS_AVAILABLE 
   setMutationWidgetsEnabled(!isPlaying);
 
   updatePlaytimeLabel();

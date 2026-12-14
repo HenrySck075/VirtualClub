@@ -53,7 +53,10 @@ signals:
 
 public:
   const std::vector<Mod>& getMods();
+  // Install a mod from a directory.
   Mod installMod(std::filesystem::path path);
+  // Install a mod with metadata from another mod. or copy
+  Mod installMod(const Mod& mod);
   void updateMod(const Mod& mod, const QString& iconPath = {});
   void removeMod(Mod& mod);
   const Mod& getModByID(std::string id);

@@ -1013,8 +1013,6 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
 
   footerLayout->addStretch(1);
 
-  footerLayout->addWidget(new QLabel("Page", footer));
-
   auto* pageInput = new QLineEdit(footer);
   pageInput->setFixedWidth(40);
   pageInput->setAlignment(Qt::AlignCenter);
@@ -1028,10 +1026,7 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
         pageInput->setText(QString::number(m_page + 1)); // Reset to current page
       }
   });
-  footerLayout->addWidget(pageInput);
-
-  auto* totalPagesLabel = new QLabel(footer); // text content set below
-  footerLayout->addWidget(totalPagesLabel);
+  //footerLayout->addWidget(pageInput);
 
   auto* perPageInput = new QLineEdit(footer);
   perPageInput->setFixedWidth(40);
@@ -1046,11 +1041,92 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
         perPageInput->setText(QString::number(m_perPage)); 
       }
   });
-  footerLayout->addWidget(perPageInput);
+  //footerLayout->addWidget(perPageInput);
 
-  footerLayout->addWidget(new QLabel("mods per page", footer));
+
+  struct PaginationComposeContext {
+    std::vector<QWidget*> elements;
+    bool firstCompose = true;
+    size_t position = 0;
+  };
+
+  auto footerPaginationContext = std::make_shared<PaginationComposeContext>();
+  footerPaginationContext->elements.reserve(5);
+  auto pl1 = new QLabel();
+  auto pl2 = new QLabel();
+  auto pl3 = new QLabel();
+  auto recomposePagination = [
+    this,
+    footerPaginationContext, footerLayout, 
+    pageInput, perPageInput, 
+    pl1, pl2, pl3
+  ](){
+    for (auto* elem : footerPaginationContext->elements) {
+      footerLayout->removeWidget(elem);
+    }
+    footerPaginationContext->elements.clear();
+
+    auto paginationLine = tr("Page {page} of %1, showing {perPage} mods per page").arg(m_totalPages);
+    
+    // assert that only one instance of each placeholder exists
+    // yeah this throws, so pay attention to this
+    assert(paginationLine.count("{page}") == 1);
+    assert(paginationLine.count("{perPage}") == 1);
+
+    auto split1 = paginationLine.split("{page}");
+
+    footerPaginationContext->elements.push_back(pl1);
+    pl1->setText(split1[0].trimmed());
+    footerPaginationContext->elements.push_back(pageInput);
+    footerPaginationContext->elements.push_back(pl2);
+    pl2->setText(split1[1].trimmed());
+
+    for (bool checkPrevious : {true, false}) {
+      QString otherToken = split1[checkPrevious ? 0 : 1];
+      if (!otherToken.contains("{perPage}")) continue;
+      auto split2 = otherToken.split("{perPage}");
+      if (checkPrevious) {
+        qobject_cast<QLabel*>(footerPaginationContext->elements[0])
+          ->setText(split2[1].trimmed());
+        pl3->setText(split2[0].trimmed());
+        footerPaginationContext->elements.insert(
+          footerPaginationContext->elements.begin(), 
+          pl3
+        );
+        footerPaginationContext->elements.insert(
+          ++footerPaginationContext->elements.begin(), 
+          perPageInput
+        );
+      } else {
+        qobject_cast<QLabel*>(footerPaginationContext->elements.back())
+          ->setText(split2[0].trimmed());
+        footerPaginationContext->elements.push_back(perPageInput);
+        pl3->setText(split2[1].trimmed());
+        footerPaginationContext->elements.push_back(pl3);
+      }
+      break;
+    }
+
+    if (footerPaginationContext->firstCompose) {
+      footerPaginationContext->firstCompose = false;
+      footerPaginationContext->position = footerLayout->count();
+
+      for (auto* elem : footerPaginationContext->elements) {
+        footerLayout->addWidget(elem);
+      }
+    } else {
+      for (size_t i = 0; i < footerPaginationContext->elements.size(); ++i) {
+        footerLayout->insertWidget(
+          footerPaginationContext->position + i, 
+          footerPaginationContext->elements[i]
+        );
+      }
+    }
+  };
+
+  recomposePagination();
+  
   footerLayout->addStretch(1);
-
   auto* nextPageBtn = new IconButton(LucideIcons::chevron_right);
   connect(nextPageBtn, &IconButton::clicked, [this](){
       if (m_page + 1 < m_totalPages) {
@@ -1067,7 +1143,6 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
   });
   footerLayout->addWidget(lastPageBtn);
 
-  // tooltip for nav buttons
   addRetranslateCallback(this, [=]{
     backButton->setToolTip(tr("Back"));
     refreshButton->setToolTip(tr("Refresh"));
@@ -1075,6 +1150,8 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
     prevPageBtn->setToolTip(tr("Previous page"));
     nextPageBtn->setToolTip(tr("Next page"));
     lastPageBtn->setToolTip(tr("Last page"));
+
+    recomposePagination();
   });
 
 
@@ -1100,9 +1177,9 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
   prevPageBtn->setEnabled(false);
 
 
-  connect(this, &OnlineModsIndexScreen::totalItemsUpdated, [this, totalPagesLabel, updateModsCountLabel](){
+  connect(this, &OnlineModsIndexScreen::totalItemsUpdated, [this, updateModsCountLabel, recomposePagination](){
     m_totalPages = std::max(1, (m_totalItems + m_perPage - 1) / m_perPage);
-    totalPagesLabel->setText(QString("of %1, showing").arg(m_totalPages));
+    recomposePagination();
     updateModsCountLabel();
   });
 
@@ -1110,13 +1187,21 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
     refreshButton->setEnabled(!querying);
     indexSelector->setEnabled(!querying);
     sortSelector->setEnabled(!querying);
+
+    firstPageBtn->setEnabled(!querying);
+    prevPageBtn->setEnabled(!querying);
+    nextPageBtn->setEnabled(!querying);
+    lastPageBtn->setEnabled(!querying);
+
+    pageInput->setEnabled(!querying);
+    perPageInput->setEnabled(!querying);
   });
 }
 
 void OnlineModsIndexScreen::queryIndex() {
   if (m_currentIndex != nullptr) {
     if (m_container) m_container->setCurrentWidget(m_placeholderWidget);
-    if (m_footer) m_footer->hide();
+    //if (m_footer) m_footer->hide();
     emit indexQuerying(true);
     m_currentIndex->getMods({
       .page = m_page, .perPage = m_perPage, .sorting = m_sort,
@@ -1134,17 +1219,20 @@ void OnlineModsIndexScreen::queryIndex() {
         m_whar.push_back(item);
       }
 
-      setTotalItems(m_currentIndex->getTotalMods({
+      const auto total = m_currentIndex->getTotalMods({
         .sorting = m_sort,
         .searchQuery = m_searchQuery
-      }));
+      });
+
+      emit indexQuerying(false);
+
+      setTotalItems(total);
 
       if (m_container) {
         m_scrollArea->verticalScrollBar()->setValue(0);
         m_container->setCurrentWidget(m_scrollArea);
       }
-      if (m_footer && m_totalItems > m_perPage) m_footer->show();
-      emit indexQuerying(false);
+      //if (m_footer && m_totalItems > m_perPage) m_footer->show();
     }).onFailed(this, [this](const std::exception& e){
       m_exceptionLabel->setText(QString("Failed to fetch mods: %1").arg(e.what()));
       if (m_container) m_container->setCurrentWidget(m_exceptionWidget);

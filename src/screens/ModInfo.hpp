@@ -44,7 +44,7 @@ private:
 
   Router* m_router = nullptr;
 
-  std::optional<ModsIndex::Mod> m_displayingMod;
+  std::optional<ModsIndex::Mod> m_mod;
 
   friend class SaveSelectDialogContent;
 };

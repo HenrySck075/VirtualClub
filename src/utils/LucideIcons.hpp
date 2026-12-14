@@ -68,6 +68,7 @@ namespace LucideIcons {
     chevrons_left,
     chevrons_right,
     clock,
+    copy,
     download,
     file_symlink,
     folder,
