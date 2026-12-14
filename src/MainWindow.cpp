@@ -100,21 +100,26 @@ void MainWindow::initUI() {
 
   m_homeScreen = new HomeScreen(m_router);
   addNavigationItem(LucideIcons::house, QT_TRANSLATE_NOOP("Sidebar", "Home"), SidebarPosition::Top, "/home", m_homeScreen)->setSelected(true);
-  m_router->addFixedRoute("/home/about", new AboutScreen(m_router), std::bind(&MainWindow::routeTransitionHandler, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+  auto transitionHandler = std::bind(&MainWindow::routeTransitionHandler, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+  m_router->addFixedRoute("/home/about", new AboutScreen(m_router), transitionHandler);
   addNavigationItem(LucideIcons::library, "Mods", SidebarPosition::Top, "/mods", new ModsScreen(m_router));
-  m_router->addFixedRoute("/mods/online", new OnlineModsIndexScreen(m_router), std::bind(&MainWindow::routeTransitionHandler, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+  m_router->addFixedRoute("/mods/online", new OnlineModsIndexScreen(m_router), transitionHandler);
+  m_router->addRoute("/mods/online/info", [this](const RouteParams& params, const std::any& additional) {
+    // create OnlineModsInfoScreen in here. additional is the online mod info object
+    return new QWidget();
+  }, transitionHandler);
   m_router->addRoute("/mods/:id", [this](const RouteParams& params) {
     auto a = new ModInfoScreen(m_router);
     a->setDisplayingMod(ModsIndex::get()->getModByID(
       params["id"].toStdString()
     ));
     return a;
-  }, std::bind(&MainWindow::routeTransitionHandler, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+  }, transitionHandler);
 
   addNavigationItem(LucideIcons::settings, QT_TRANSLATE_NOOP("Sidebar", "Settings"), SidebarPosition::Bottom, "/settings", new SettingsScreen(m_router));
   m_router->addRoute("/settings/global", [this](const RouteParams&) {
     return new GlobalSettingsScreen(m_router);
-  }, std::bind(&MainWindow::routeTransitionHandler, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+  }, transitionHandler);
   addActionItem(LucideIcons::users, QT_TRANSLATE_NOOP("Sidebar", "Switch profile"), SidebarPosition::Bottom, showSwitchUserDialog);
   m_router->navigate("/home");
 

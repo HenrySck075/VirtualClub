@@ -12,16 +12,30 @@ Router::Router(QWidget *parent) : QWidget(parent) {
 void Router::addRoute(const QString &pattern,
                       RouteFactory factory,
                       TransitionHandler transition) {
-  m_routes.append({pattern, factory, transition});
+  addRoute(pattern,
+           [factory = std::move(factory)](const RouteParams& params, const std::any&) {
+             return factory(params);
+           },
+           std::move(transition));
+}
+
+void Router::addRoute(const QString &pattern,
+                      RouteFactoryWithArgs factory,
+                      TransitionHandler transition) {
+  m_routes.append({pattern, std::move(factory), std::move(transition)});
 }
 
 void Router::addFixedRoute(const QString &path,
                            QWidget *widget,
                            TransitionHandler transition) {
-  m_routes.append({path, [widget](const RouteParams&) { return widget; }, transition, true});
+  m_routes.append({path, [widget](const RouteParams&, const std::any&) { return widget; }, transition, true});
 }
 
 void Router::navigate(const QString &path) {
+  navigate(path, std::any{});
+}
+
+void Router::navigate(const QString &path, const std::any& arguments) {
   if (path == m_currentPath)
     return;
 
@@ -34,7 +48,7 @@ void Router::navigate(const QString &path) {
     return;
   }
 
-  QWidget *incomingWidget = match.definition.factory(match.params);
+  QWidget *incomingWidget = match.definition.factory(match.params, arguments);
   if (!incomingWidget)
     return;
 
