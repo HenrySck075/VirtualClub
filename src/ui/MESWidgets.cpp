@@ -5,6 +5,7 @@
 #include <QCheckBox>
 #include <QStyleOptionButton>
 #include <QGraphicsEffect>
+#include <QGraphicsDropShadowEffect>
 #include <QTimer>
 #include <QWindow>
 
@@ -300,7 +301,14 @@ Dialog::Dialog(QWidget* content,
 
   setWindowTitle(title);
 
-  setAttribute(Qt::WA_TranslucentBackground, false);
+  setAttribute(Qt::WA_TranslucentBackground, m_noBlock);
+  if (m_noBlock) {
+    auto* shadow = new QGraphicsDropShadowEffect(this);
+    shadow->setBlurRadius(24);
+    shadow->setOffset(0, 4);
+    shadow->setColor(QColor(0, 0, 0, 90));
+    setGraphicsEffect(shadow);
+  }
   setMinimumSize(450, 120);
   qApp->installEventFilter(this);
 
