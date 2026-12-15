@@ -314,34 +314,40 @@ public:
         connect(item, &SSDCItem::clicked, this,
                 [this, saveId, savePath, item,
                  layout](Qt::KeyboardModifiers modifiers) {
-          if (modifiers.testFlag(Qt::ShiftModifier)) {
-            if (!modifiers.testFlag(Qt::AltModifier) &&
-                !Dialog::showActionDialog(
-                    dialog(), tr("Delete save?"),
-                    tr("Are you sure you want to delete this save?"),
-                    QString::fromStdString(savePath.filename().string()),
-                    Dialog::YesNo, true)) {
-              return;
-            }
-
-            std::error_code error;
-            if (!std::filesystem::remove(savePath, error)) {
-              const QString reason =
-                  error ? QString::fromStdString(error.message())
-                        : tr("The save file no longer exists.");
-              Dialog::showActionDialog(
-                  dialog(), tr("Error"),
-                  tr("Failed to delete the save: %1").arg(reason), QString(),
-                  Dialog::Confirm, true);
-              return;
-            }
-            layout->removeWidget(item);
-            item->deleteLater();
-          } else if (m_modInfoScreen) {
-            m_modInfoScreen->play(QString::fromStdString(saveId));
-            closeDialog();
-          }
-        });
+                  if (modifiers.testFlag(Qt::ShiftModifier)) {
+                    auto deleteSave = [this, savePath, item, layout]() {
+                      std::error_code error;
+                      if (!std::filesystem::remove(savePath, error)) {
+                        const QString reason =
+                            error ? QString::fromStdString(error.message())
+                                  : tr("The save file no longer exists.");
+                        Dialog::showActionDialog(
+                            dialog(), tr("Error"),
+                            tr("Failed to delete the save: %1").arg(reason),
+                            QString(), Dialog::Confirm, true);
+                        return;
+                      }
+                      layout->removeWidget(item);
+                      item->deleteLater();
+                    };
+                    if (modifiers.testFlag(Qt::AltModifier)) {
+                      deleteSave();
+                    } else {
+                      Dialog::showActionDialog(
+                          dialog(), tr("Delete save?"),
+                          tr("Are you sure you want to delete this save?"),
+                          QString::fromStdString(savePath.filename().string()),
+                          Dialog::YesNo, true)
+                          .then(this, [deleteSave](bool confirmed) {
+                            if (confirmed)
+                              deleteSave();
+                          });
+                    }
+                  } else if (m_modInfoScreen) {
+                    m_modInfoScreen->play(QString::fromStdString(saveId));
+                    closeDialog();
+                  }
+                });
         layout->addWidget(item);
       }
     }
@@ -691,18 +697,19 @@ void ModInfoScreen::play(const QString& saveId) {
 }
 
 void ModInfoScreen::onDeleteButtonClicked() {
-  if (Dialog::showActionDialog(
-    getMainWindow(), 
-    tr("Uninstall mod?"), 
-    tr("Are you sure want to uninstall the mod?"),
-    tr("This won't delete the mod's files, however it's save states and launcher configs will be removed."),
-    Dialog::YesNo,
-    true
-  )) {
-    ModsIndex::get()->removeMod(m_mod.value());
-    emit modUninstalled(m_mod->id); 
-    m_router->navigate("/mods");
-  }
+  Dialog::showActionDialog(
+      getMainWindow(), tr("Uninstall mod?"),
+      tr("Are you sure want to uninstall the mod?"),
+      tr("This won't delete the mod's files, however it's save states and "
+         "launcher configs will be removed."),
+      Dialog::YesNo, true)
+      .then(this, [this](bool confirmed) {
+        if (!confirmed)
+          return;
+        ModsIndex::get()->removeMod(m_mod.value());
+        emit modUninstalled(m_mod->id);
+        m_router->navigate("/mods");
+      });
 }
 
 void ModInfoScreen::onEditButtonClicked() {

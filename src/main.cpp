@@ -15,6 +15,7 @@
 #include <QSet>
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <set>
@@ -181,138 +182,150 @@ int main(int argc, char *argv[]) {
   setupDesignStylesheet();
 
 
-  showUserSetupDialogIfNeeded();
-
-  auto settings = ProfileSettings::get(); 
-
-  if (!settings->contains(STK_BASEGAMEID) && settings->contains(STK_BASEPATH)) {
-    const auto baseGamePath =
-      fs::path(settings->value(STK_BASEPATH).toString().toStdString()) / "game";
-    try {
-      settings->setValue(
-        STK_BASEGAMEID,
-        QString::fromStdString(ArchiveReader::readBuildId(baseGamePath))
-      );
-    } catch (const std::exception& error) {
-      qWarning() << "Could not determine base game build ID:"
-                 << error.what();
-    }
-  }
-
-  if (!settings->contains(STK_BGPACK)) {
-    auto packs = BackgroundLoader::getPacks();
-    if (!packs.isEmpty()) {
-      settings->setValue(STK_BGPACK, packs.first());
-    }
-  }
-
-  if (!settings->contains(STK_LANGUAGE)) {
-    auto systemLocale = QLocale::system();
-    QLocale targetLocale(QLocale::Language::English);
-    if (getAvailableLocales().contains(systemLocale)) 
-      targetLocale = systemLocale;
-    
-    settings->setValue(STK_LANGUAGE, targetLocale.name());
-  }
-
-  settings->save();
-
-  setLanguage(QLocale(settings->value(STK_LANGUAGE).toString()));
-  setupReTLHandler();
-
   QSet<QString> launchedMods;
-  auto launchMod = [&launchedMods](const QString& modId) {
+  std::unique_ptr<MainWindow> window;
+  std::function<void(const QString&)> launchMod;
+  const auto initialModId = parser.value(modOption);
+
+  showUserSetupDialogIfNeeded().then(&app, [&]() {
+    auto settings = ProfileSettings::get();
+
+    if (!settings->contains(STK_BASEGAMEID) &&
+        settings->contains(STK_BASEPATH)) {
+      const auto baseGamePath =
+          fs::path(settings->value(STK_BASEPATH).toString().toStdString()) /
+          "game";
+      try {
+        settings->setValue(
+            STK_BASEGAMEID,
+            QString::fromStdString(ArchiveReader::readBuildId(baseGamePath)));
+      } catch (const std::exception &error) {
+        qWarning() << "Could not determine base game build ID:" << error.what();
+      }
+    }
+
+    if (!settings->contains(STK_BGPACK)) {
+      auto packs = BackgroundLoader::getPacks();
+      if (!packs.isEmpty()) {
+        settings->setValue(STK_BGPACK, packs.first());
+      }
+    }
+
+    if (!settings->contains(STK_LANGUAGE)) {
+      auto systemLocale = QLocale::system();
+      QLocale targetLocale(QLocale::Language::English);
+      if (getAvailableLocales().contains(systemLocale))
+        targetLocale = systemLocale;
+
+      settings->setValue(STK_LANGUAGE, targetLocale.name());
+    }
+
+    settings->save();
+
+    setLanguage(QLocale(settings->value(STK_LANGUAGE).toString()));
+    setupReTLHandler();
+
+    launchMod = [&launchedMods](const QString &modId) {
       const auto normalizedModId = modId.trimmed();
       if (normalizedModId.isEmpty() || launchedMods.contains(normalizedModId)) {
-          return;
+        return;
       }
 
-      const auto& mods = ModsIndex::get()->getMods();
-      const auto mod = std::find_if(mods.begin(), mods.end(), [&normalizedModId](const ModsIndex::Mod& candidate) {
-          return QString::fromStdString(candidate.id) == normalizedModId;
-      });
+      const auto &mods = ModsIndex::get()->getMods();
+      const auto mod = std::find_if(
+          mods.begin(), mods.end(),
+          [&normalizedModId](const ModsIndex::Mod &candidate) {
+            return QString::fromStdString(candidate.id) == normalizedModId;
+          });
       if (mod == mods.end()) {
-          qWarning() << "Could not launch mod; no installed mod has ID:" << normalizedModId;
-          return;
+        qWarning() << "Could not launch mod; no installed mod has ID:"
+                   << normalizedModId;
+        return;
       }
 
       launchedMods.insert(normalizedModId);
       try {
-          auto modToLaunch = *mod;
-          SessionManager::launch(
-              modToLaunch,
-              []() {},
-              [normalizedModId, &launchedMods]() {
-                  launchedMods.remove(normalizedModId);
-              }
-          );
-      } catch (const std::exception& exception) {
-          launchedMods.remove(normalizedModId);
-          qWarning() << "Could not launch mod" << normalizedModId << ":" << exception.what();
+        auto modToLaunch = *mod;
+        SessionManager::launch(
+            modToLaunch, []() {},
+            [normalizedModId, &launchedMods]() {
+              launchedMods.remove(normalizedModId);
+            });
+      } catch (const std::exception &exception) {
+        launchedMods.remove(normalizedModId);
+        qWarning() << "Could not launch mod" << normalizedModId << ":"
+                   << exception.what();
       }
-  };
+    };
 
-  const auto initialModId = parser.value(modOption);
-
-  std::unique_ptr<MainWindow> window = std::make_unique<MainWindow>();
-  window->setWindowIcon(QIcon(":/app-icon.png"));
-  if (initialModId.isEmpty()) {
+    window = std::make_unique<MainWindow>();
+    window->setWindowIcon(QIcon(":/app-icon.png"));
+    if (initialModId.isEmpty()) {
       window->show();
-  }
+    }
 
-  if (!initialModId.isEmpty()) {
+    if (!initialModId.isEmpty()) {
       launchMod(initialModId);
-  }
+    }
 
-  auto* autoUpdater = new AutoUpdater(window.get());
-  QObject::connect(autoUpdater, &AutoUpdater::updateAvailable, window.get(),
-      [](const nlohmann::json& manifest) {
-          if (auto* mainWindow = getMainWindow()) {
-             mainWindow->showUpdateAvailable(manifest);
-          }
-      });
-  QObject::connect(autoUpdater, &AutoUpdater::checkFailed, window.get(),
-      [](const QString& error) {
-          qWarning() << "Update check failed:" << error;
-      });
+    auto *autoUpdater = new AutoUpdater(window.get());
+    QObject::connect(autoUpdater, &AutoUpdater::updateAvailable, window.get(),
+                     [](const nlohmann::json &manifest) {
+                       if (auto *mainWindow = getMainWindow()) {
+                         mainWindow->showUpdateAvailable(manifest);
+                       }
+                     });
+    QObject::connect(autoUpdater, &AutoUpdater::checkFailed, window.get(),
+                     [](const QString &error) {
+                       qWarning() << "Update check failed:" << error;
+                     });
 
-  const QString frequency = qsettings.value(GSTK_UPDATE_FREQUENCY, "daily").toString();
-  const QString channel =
-      qsettings.value(GSTK_UPDATE_CHANNEL, QStringLiteral(MVC_CHANNEL)).toString();
-  const QDateTime lastCheck = qsettings.value(GSTK_UPDATE_LAST_CHECK).toDateTime();
-  bool checkDue = frequency == "startup";
-  if (frequency == "daily") checkDue = !lastCheck.isValid() || lastCheck.addDays(1) <= QDateTime::currentDateTime();
-  if (frequency == "weekly") checkDue = !lastCheck.isValid() || lastCheck.addDays(7) <= QDateTime::currentDateTime();
-  if (checkDue && initialModId.isEmpty() && channel != "local") {
+    const QString frequency =
+        qsettings.value(GSTK_UPDATE_FREQUENCY, "daily").toString();
+    const QString channel =
+        qsettings.value(GSTK_UPDATE_CHANNEL, QStringLiteral(MVC_CHANNEL))
+            .toString();
+    const QDateTime lastCheck =
+        qsettings.value(GSTK_UPDATE_LAST_CHECK).toDateTime();
+    bool checkDue = frequency == "startup";
+    if (frequency == "daily")
+      checkDue = !lastCheck.isValid() ||
+                 lastCheck.addDays(1) <= QDateTime::currentDateTime();
+    if (frequency == "weekly")
+      checkDue = !lastCheck.isValid() ||
+                 lastCheck.addDays(7) <= QDateTime::currentDateTime();
+    if (checkDue && initialModId.isEmpty() && channel != "local") {
       qsettings.setValue(GSTK_UPDATE_LAST_CHECK, QDateTime::currentDateTime());
       autoUpdater->checkForUpdate();
-  }
+    }
 
+    // Handle messages when a user attempts to re-open the app under this
+    // profile
+    QObject::connect(&app, &ProfileSingleApp::messageReceivedFromSecondary,
+                     [&](const QStringList &args) {
+                       QCommandLineParser secondaryParser;
+                       secondaryParser.addOption(modOption);
+                       secondaryParser.process(args);
 
-  // Handle messages when a user attempts to re-open the app under this profile
-  QObject::connect(&app, &ProfileSingleApp::messageReceivedFromSecondary, [&](const QStringList &args) {
-      
-      QCommandLineParser secondaryParser;
-      secondaryParser.addOption(modOption);
-      secondaryParser.process(args);
+                       const auto secondaryModId =
+                           secondaryParser.value(modOption);
+                       if (!secondaryModId.isEmpty()) {
+                         launchMod(secondaryModId);
+                       }
 
-      const auto secondaryModId = secondaryParser.value(modOption);
-      if (!secondaryModId.isEmpty()) {
-          launchMod(secondaryModId);
-      }
+                       else if (window) {
+                         if (window->isMinimized()) {
+                           window->showNormal();
+                         }
+                         window->show();
+                         window->raise();
+                         window->activateWindow();
+                       }
+                     });
 
-      else if (window) {
-          if (window->isMinimized()) {
-            window->showNormal();
-          }
-          window->show();
-          window->raise();
-          window->activateWindow();
-      }
-  });
-  
-  QObject::connect(&app, &QCoreApplication::aboutToQuit, [selectedProfile]() {
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, [selectedProfile]() {
       QSettings().setValue("lastUsedProfile", selectedProfile);
+    });
   });
 
   int exitcodemethink = 0;

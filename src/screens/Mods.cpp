@@ -331,30 +331,31 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
   multiselectLayout->setAlignment(Qt::AlignLeft);
 
   auto* deleteButton = new IconButton(LucideIcons::trash);
-  connect(deleteButton, &IconButton::clicked, this, [this](){
-    if (!Dialog::showActionDialog(
-      getMainWindow(), 
-      tr("Delete selected mods?"), 
-      tr("Are you sure you want to delete the selected mods? This action cannot be undone."),
-      "",
-      Dialog::YesNo,
-      true
-    )) return;
+  connect(deleteButton, &IconButton::clicked, this, [this]() {
+    Dialog::showActionDialog(getMainWindow(), tr("Delete selected mods?"),
+                             tr("Are you sure you want to delete the selected "
+                                "mods? This action cannot be undone."),
+                             "", Dialog::YesNo, true)
+        .then(this, [this](bool confirmed) {
+          if (!confirmed)
+            return;
 
-    std::vector<std::string> selectedModIds;
-    findChildWidgetBy(m_contentLayout, [&selectedModIds](QWidget* w){
-      if (auto icon = qobject_cast<DesktopIconWidget*>(w);
-          icon && icon->isSelected()) {
-        selectedModIds.push_back(icon->property("modId").toString().toStdString());
-      }
-      return false;
-    });
+          std::vector<std::string> selectedModIds;
+          findChildWidgetBy(m_contentLayout, [&selectedModIds](QWidget *w) {
+            if (auto icon = qobject_cast<DesktopIconWidget *>(w);
+                icon && icon->isSelected()) {
+              selectedModIds.push_back(
+                  icon->property("modId").toString().toStdString());
+            }
+            return false;
+          });
 
-    for (const auto& modId : selectedModIds) {
-      auto mod = ModsIndex::get()->getModByID(modId);
-      ModsIndex::get()->removeMod(mod);
-    }
-    enableMultiselectToolbar(false);
+          for (const auto &modId : selectedModIds) {
+            auto mod = ModsIndex::get()->getModByID(modId);
+            ModsIndex::get()->removeMod(mod);
+          }
+          enableMultiselectToolbar(false);
+        });
   });
   multiselectLayout->addWidget(deleteButton);
 
@@ -502,62 +503,72 @@ void ModsScreen::deselectOtherItems(DesktopIconWidget* selectedItem) {
 
 void ModsScreen::onAddModButtonClicked() {
   auto* content = new AddModSourceDialogContent();
-  auto source = AddModSourceDialogContent::Source::None;
+  auto source = std::make_shared<AddModSourceDialogContent::Source>(
+      AddModSourceDialogContent::Source::None);
   connect(content, &AddModSourceDialogContent::sourceSelected, this,
-          [&source, content](AddModSourceDialogContent::Source selected) {
-            source = selected;
+          [source, content](AddModSourceDialogContent::Source selected) {
+            *source = selected;
             content->closeDialog();
           });
-  Dialog::showContentDialog(getMainWindow(), tr("Add mod"), content);
+  Dialog::showContentDialog(getMainWindow(), tr("Add mod"), content)
+      .then(getMainWindow(), [source]() {
+        if (*source == AddModSourceDialogContent::Source::None)
+          return;
 
-  QString modPath;
-  if (source == AddModSourceDialogContent::Source::Folder) {
-    modPath = QFileDialog::getExistingDirectory(
-        getMainWindow(), tr("Select a mod directory."));
-  } else if (source == AddModSourceDialogContent::Source::Archive) {
-    modPath = QFileDialog::getOpenFileName(
-        getMainWindow(), tr("Select a mod archive"), QString(),
-        tr("Archive files (*)"));
-  }
-  if (modPath.isEmpty()) return;
+        QString modPath;
+        if (*source == AddModSourceDialogContent::Source::Folder) {
+          modPath = QFileDialog::getExistingDirectory(
+              getMainWindow(), tr("Select a mod directory."));
+        } else if (*source == AddModSourceDialogContent::Source::Archive) {
+          modPath = QFileDialog::getOpenFileName(
+              getMainWindow(), tr("Select a mod archive"), QString(),
+              tr("Archive file")
+              +
+              // archive formats that LibArchive supports
+              " (*.zip *.tar *.tar.gz *.tgz *.tar.bz2 *.tbz2 *.tar.xz *.txz *.7z *.rar)"
+              );
+        }
+        if (modPath.isEmpty())
+          return;
 
-  CPPTRACE_TRY {
-    if (source == AddModSourceDialogContent::Source::Archive) {
-      const QString storagePath = QSettings().value(GSTK_STORAGE_PATH).toString();
-      QDir storageDir(storagePath);
-      if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
-        throw std::runtime_error("Could not access the mod storage path.");
-      }
-      QString extractionName = QFileInfo(modPath).completeBaseName();
-      extractionName.replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_");
-      if (extractionName.isEmpty()) {
-        extractionName = "mod-archive";
-      }
-      const auto result = ModArchiveInstaller::installFromArchive(
-          modPath, storageDir.filePath(extractionName));
-      if (!result.installed) {
-        Dialog::showActionDialog(
-            getMainWindow(), tr("Install Error"),
-            tr("The archive does not contain a recognizable Ren'Py game structure."),
-            result.extractionDirectory,
-            Dialog::DialogType::Confirm);
-      }
-    } else {
-      ModsIndex::get()->installMod(modPath.toStdString());
-    }
-  } CPPTRACE_CATCH (std::exception& e) {
+        CPPTRACE_TRY {
+          if (*source == AddModSourceDialogContent::Source::Archive) {
+            const QString storagePath =
+                QSettings().value(GSTK_STORAGE_PATH).toString();
+            QDir storageDir(storagePath);
+            if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
+              throw std::runtime_error(
+                  "Could not access the mod storage path.");
+            }
+            QString extractionName = QFileInfo(modPath).completeBaseName();
+            extractionName.replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_");
+            if (extractionName.isEmpty()) {
+              extractionName = "mod-archive";
+            }
+            const auto result = ModArchiveInstaller::installFromArchive(
+                modPath, storageDir.filePath(extractionName));
+            if (!result.installed) {
+              Dialog::showActionDialog(
+                  getMainWindow(), tr("Install Error"),
+                  tr("The archive does not contain a recognizable Ren'Py game "
+                     "structure."),
+                  result.extractionDirectory, Dialog::DialogType::Confirm);
+            }
+          } else {
+            ModsIndex::get()->installMod(modPath.toStdString());
+          }
+        }
+        CPPTRACE_CATCH(std::exception & e) {
 #ifdef MVC_DEBUG
-    
-    cpptrace::from_current_exception().print();
+
+          cpptrace::from_current_exception().print();
 #endif
-    Dialog::showActionDialog(
-      getMainWindow(), 
-      tr("Install Error"), 
-      tr("An error was occured while installing the mod."),
-      e.what(),
-      Dialog::DialogType::Confirm
-    );
-  }
+          Dialog::showActionDialog(
+              getMainWindow(), tr("Install Error"),
+              tr("An error was occured while installing the mod."), e.what(),
+              Dialog::DialogType::Confirm);
+        }
+      });
 }
 
 #include "Mods.moc"

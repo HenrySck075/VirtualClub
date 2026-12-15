@@ -129,32 +129,30 @@ GlobalSettingsScreen::GlobalSettingsScreen(Router *router, QWidget *parent) : QW
 
     const QString message = tr("Move all launcher data from \"%1\" to \"%2\"?")
                                 .arg(currentPath, selectedPath);
-    if (!Dialog::showActionDialog(
-            getMainWindow(),
-            tr("Confirm storage path"),
-            message,
-            tr("The existing storage directory will be emptied after its contents are moved."),
-            Dialog::DialogType::YesNo,
-            true
-        )) {
-      return;
-    }
+    Dialog::showActionDialog(getMainWindow(), tr("Confirm storage path"),
+                             message,
+                             tr("The existing storage directory will be "
+                                "emptied after its contents are moved."),
+                             Dialog::DialogType::YesNo, true)
+        .then(this, [this, currentPath, selectedPath,
+                     storagePath](bool confirmed) {
+          if (!confirmed)
+            return;
 
-    if (!moveStorageContents(currentPath, selectedPath)) {
-      Dialog::showActionDialog(
-          getMainWindow(),
-          tr("Storage path not changed"),
-          tr("Could not move all launcher data to the selected directory."),
-          tr("Choose an empty directory and try again."),
-          Dialog::DialogType::Confirm,
-          true
-      );
-      return;
-    }
+          if (!moveStorageContents(currentPath, selectedPath)) {
+            Dialog::showActionDialog(
+                getMainWindow(), tr("Storage path not changed"),
+                tr("Could not move all launcher data to the selected "
+                   "directory."),
+                tr("Choose an empty directory and try again."),
+                Dialog::DialogType::Confirm, true);
+            return;
+          }
 
-    QSettings settings;
-    settings.setValue(GSTK_STORAGE_PATH, QDir::cleanPath(selectedPath));
-    storagePath->setText(QDir::cleanPath(selectedPath));
+          QSettings settings;
+          settings.setValue(GSTK_STORAGE_PATH, QDir::cleanPath(selectedPath));
+          storagePath->setText(QDir::cleanPath(selectedPath));
+        });
   });
 
   auto* updatesLabel = new QLabel(tr("Updates"), content);

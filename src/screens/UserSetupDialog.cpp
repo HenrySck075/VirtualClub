@@ -60,13 +60,19 @@ public:
   }
 };
 
-void showUserSetupDialogIfNeeded(bool force) {
+QFuture<void> showUserSetupDialogIfNeeded(bool force) {
   auto s = ProfileSettings::get();
 
   if (!force) {
-    if (s->contains(STK_BASEPATH)) return;
+    if (s->contains(STK_BASEPATH)) {
+      QPromise<void> promise;
+      promise.start();
+      promise.finish();
+      return promise.future();
+    }
   }
 
-  Dialog::showContentDialog(nullptr, "Setup user", new UserSetupDialogContent(), {451, 600});
+  return Dialog::showContentDialog(
+      nullptr, "Setup user", new UserSetupDialogContent(), {451, 600});
 }
 

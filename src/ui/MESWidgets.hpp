@@ -2,6 +2,8 @@
 #define MESWidgets_H
 
 #include <QDialog>
+#include <QFuture>
+#include <QPromise>
 #include <QPushButton>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -69,7 +71,7 @@ class Dialog;
 class DialogContent : public QWidget {
   Q_OBJECT
 private:
-  // contrary to what you might think, this variable is only valid for the duration of Dialog::showContentDialog. its null at any other moments.
+  // Set while this content is hosted by a dialog.
   Dialog* m_dialog = nullptr;
   bool m_allowClosing = true;
   friend class Dialog;
@@ -103,13 +105,13 @@ public:
                       QWidget* parent = nullptr);
 
     // Call this static helper to launch the dialog over a target parent window
-    static bool showActionDialog(QWidget* parent, 
+    static QFuture<bool> showActionDialog(QWidget* parent,
                            const QString& title, 
                            const QString& message, 
                            const QString& detailText = QString(), 
                            DialogType type = YesNo,
                            bool danger = false);
-    static void showContentDialog(QWidget* parent, 
+    static QFuture<void> showContentDialog(QWidget* parent,
                            const QString& title, 
                            DialogContent* content,
                            QSize size = {},

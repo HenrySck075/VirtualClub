@@ -577,8 +577,8 @@ Lý do: %1</translation>
     </message>
     <message>
         <location filename="../src/screens/Mods.cpp" line="520"/>
-        <source>Archive files (*)</source>
-        <translation type="unfinished"></translation>
+        <source>Archive file</source>
+        <translation>Tệp nén</translation>
     </message>
     <message>
         <location filename="../src/screens/Mods.cpp" line="540"/>

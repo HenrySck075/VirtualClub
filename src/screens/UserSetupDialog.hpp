@@ -1,3 +1,5 @@
 #pragma once
 
-void showUserSetupDialogIfNeeded(bool force = false);
+#include <QFuture>
+
+QFuture<void> showUserSetupDialogIfNeeded(bool force = false);

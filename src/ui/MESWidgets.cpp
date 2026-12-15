@@ -5,6 +5,7 @@
 #include <QCheckBox>
 #include <QStyleOptionButton>
 #include <QGraphicsEffect>
+#include <QTimer>
 #include <QWindow>
 
 #include "../utils/EventFilters.hpp"
@@ -263,7 +264,7 @@ OverlayWidget::OverlayWidget(QWidget* parent) : QWidget(parent) {
     ChildResizerFilter* filter = new ChildResizerFilter(this, parent);
     parent->installEventFilter(filter);
   }
-  setAttribute(Qt::WA_TransparentForMouseEvents, false);
+  setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
 }
 
@@ -576,7 +577,7 @@ void Dialog::setCloseButtonVisible(bool visible) {
   }
 }
 
-bool Dialog::showActionDialog(QWidget* parent, 
+QFuture<bool> Dialog::showActionDialog(QWidget* parent,
                               const QString& title, 
                               const QString& message, 
                               const QString& detailText, 
@@ -615,58 +616,103 @@ bool Dialog::showActionDialog(QWidget* parent,
 
     contentLayout->addLayout(buttonLayout);
 
-    Dialog dlg(title, content, danger ? "qrc:/audio/dialog_danger_open.wav" : "qrc:/audio/dialog_open.wav", false, parent);
+    auto* dlg = new Dialog(title, content, danger ? "qrc:/audio/dialog_danger_open.wav" : "qrc:/audio/dialog_open.wav", false, parent);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    auto promise = std::make_shared<QPromise<bool>>();
+    promise->start();
+    const auto future = promise->future();
+    auto completed = std::make_shared<bool>(false);
+    auto complete = [promise, completed](bool accepted) {
+        if (*completed) return;
+        *completed = true;
+        promise->addResult(accepted);
+        promise->finish();
+    };
+    connect(dlg, &QDialog::finished, dlg, [complete](int result) {
+        complete(result == QDialog::Accepted);
+    });
+    connect(dlg, &Dialog::closed, dlg, [complete]() {
+        complete(false);
+    });
+    connect(dlg, &QObject::destroyed, [complete]() {
+        complete(false);
+    });
 
     if (type == YesNo) {
-        Button* btnYes = new Button("Yes", &dlg);
-        Button* btnNo  = new Button("No", &dlg);
+        Button* btnYes = new Button("Yes", dlg);
+        Button* btnNo  = new Button("No", dlg);
 
-        connect(btnYes, &QPushButton::clicked, &dlg, &Dialog::accept);
-        connect(btnNo,  &QPushButton::clicked, &dlg, &Dialog::reject);
+        connect(btnYes, &QPushButton::clicked, dlg, [dlg, complete]() {
+            complete(true);
+            dlg->accept();
+        });
+        connect(btnNo, &QPushButton::clicked, dlg, [dlg, complete]() {
+            complete(false);
+            dlg->reject();
+        });
 
         buttonLayout->addWidget(btnYes);
         buttonLayout->addWidget(btnNo);
     } else { // Confirm (1 button)
-        Button* btnOk = new Button("OK", &dlg);
-        connect(btnOk, &QPushButton::clicked, &dlg, &Dialog::close);
+        Button* btnOk = new Button("OK", dlg);
+        connect(btnOk, &QPushButton::clicked, dlg, [dlg, complete]() {
+            complete(true);
+            dlg->accept();
+        });
         buttonLayout->addWidget(btnOk);
     }
     if (parent) {
         // Center dialog over parent window
-        dlg.move(parent->geometry().center() - dlg.rect().center());
+        dlg->move(parent->geometry().center() - dlg->rect().center());
     }
 
-    int result = dlg.exec();
-
-    return (result == QDialog::Accepted);
+    dlg->show();
+    return future;
 }
 
-void Dialog::showContentDialog(QWidget* parent, 
+QFuture<void> Dialog::showContentDialog(QWidget* parent,
                        const QString& title, 
                        DialogContent* content,
                        QSize size,
                        QString openSfx) {
-  Dialog dlg(title, content, openSfx, true, parent);
+  auto* dlg = new Dialog(title, content, openSfx, true, parent);
+  dlg->setAttribute(Qt::WA_DeleteOnClose);
+  auto promise = std::make_shared<QPromise<void>>();
+  promise->start();
+  const auto future = promise->future();
+  QPointer<DialogContent> guardedContent(content);
+  auto completed = std::make_shared<bool>(false);
+  auto complete = [promise, completed, guardedContent]() {
+    if (guardedContent) guardedContent->m_dialog = nullptr;
+    if (*completed) return;
+    *completed = true;
+    promise->finish();
+  };
+  connect(dlg, &Dialog::closed, dlg, [guardedContent]() {
+    if (guardedContent) guardedContent->m_dialog = nullptr;
+  });
+  connect(dlg, &QObject::destroyed, qApp, [complete]() {
+    QTimer::singleShot(0, qApp, complete);
+  });
   if (!size.isEmpty()) {
-    dlg.setFixedSize(size);
+    dlg->setFixedSize(size);
   } else {
     // copy size constraints from content
     QSize extraSize{0, BOTTOM_BAR_HEIGHT+TITLE_BAR_HEIGHT};
-    dlg.setMinimumSize(content->minimumSize()+extraSize);
-    dlg.setMaximumSize(content->maximumSize()+extraSize);
+    dlg->setMinimumSize(content->minimumSize()+extraSize);
+    dlg->setMaximumSize(content->maximumSize()+extraSize);
   }
 
-  content->m_dialog = &dlg;
-  dlg.setAllowClosing(content->m_allowClosing);
+  content->m_dialog = dlg;
+  dlg->setAllowClosing(content->m_allowClosing);
 
   if (parent) {
       // Center dialog over parent window
-      dlg.move(parent->geometry().center() - dlg.rect().center());
+      dlg->move(parent->geometry().center() - dlg->rect().center());
   }
 
-  dlg.exec();
-
-  content->m_dialog = nullptr;
+  dlg->show();
+  return future;
 }
 
 void DialogContent::closeDialog() {

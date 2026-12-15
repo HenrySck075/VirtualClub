@@ -4,6 +4,7 @@
 #include <QWidget>
 #include <QStackedWidget>
 #include <QMainWindow>
+#include <QFuture>
 #include "utils/LucideIcons.hpp"
 #include <nlohmann/json.hpp>
 
@@ -56,7 +57,7 @@ protected:
   SidebarItem* addNavigationItem(LucideIcon icon, QString name, SidebarPosition position, QString route, QWidget* widget);
   SidebarItem* addActionItem(LucideIcon icon, QString name, SidebarPosition position, std::function<void()> onClicked);
 
-  bool confirmQuit();
+  QFuture<bool> confirmQuit();
 
 };
 

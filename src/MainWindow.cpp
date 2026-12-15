@@ -277,11 +277,14 @@ void MainWindow::paintEvent(QPaintEvent *event) {
   painter.drawRect(0, rectY, width(), rectHeight);
 };
 
-bool MainWindow::confirmQuit() {
+QFuture<bool> MainWindow::confirmQuit() {
   // writing this made me wonder if the vfs solution, while do save disk spaces, was actually a good idea..
   // -henrysck
+  if (!SessionManager::hasMountedMod()) {
+    return QtFuture::makeReadyValueFuture(false);
+  }
 #define trConfirmQuit(t) qApp->translate("ConfirmQuitDialog", t)
-  return SessionManager::hasMountedMod() && Dialog::showActionDialog(
+  return Dialog::showActionDialog(
       this, 
       trConfirmQuit("Are you sure want to exit?"),
       SessionManager::hasPlayingMod() 

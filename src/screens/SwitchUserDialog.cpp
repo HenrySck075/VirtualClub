@@ -261,13 +261,14 @@ public:
       });
       connect(button, &UserListItem::deleteProfileRequest, this,
               [this, profileId]() {
-                if (Dialog::showActionDialog(
+                Dialog::showActionDialog(
                         dialog(), tr("Delete profile?"),
                         tr("Are you sure want to delete this profile? This "
                            "action cannot be undone."),
-                        "", Dialog::YesNo, true)) {
-                  ProfileSettings::deleteProfile(profileId);
-                }
+                        "", Dialog::YesNo, true)
+                    .then(this, [profileId](bool confirmed) {
+                      if (confirmed) ProfileSettings::deleteProfile(profileId);
+                    });
               });
 
       userListLayout->addWidget(button);

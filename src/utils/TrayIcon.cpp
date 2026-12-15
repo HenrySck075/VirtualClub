@@ -40,7 +40,7 @@ void TrayIcon::updateTooltip() {
   
 }
 
-void TrayIcon::setup(QWidget* mainWindow, std::function<bool()> confirmQuit) {
+void TrayIcon::setup(QWidget* mainWindow, std::function<QFuture<bool>()> confirmQuit) {
   trayIcon = new QSystemTrayIcon(QIcon(":/app-icon.png"), mainWindow);
   updateTooltip();
   auto* trayMenu = new QMenu(mainWindow);
@@ -53,7 +53,9 @@ void TrayIcon::setup(QWidget* mainWindow, std::function<bool()> confirmQuit) {
 
   QAction* quitAction = trayMenu->addAction("Quit");
   QObject::connect(quitAction, &QAction::triggered, qApp, [confirmQuit]() {
-    if (confirmQuit()) QCoreApplication::quit();
+    confirmQuit().then(qApp, [](bool accepted) {
+      if (accepted) QCoreApplication::quit();
+    });
   });
 
   QObject::connect(trayIcon, &QSystemTrayIcon::activated, mainWindow,
