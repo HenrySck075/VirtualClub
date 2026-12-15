@@ -7,12 +7,7 @@
         <location filename="../src/screens/About.cpp" line="27"/>
         <location filename="../src/screens/About.cpp" line="28"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../src/screens/About.cpp" line="34"/>
-        <source>VirtualClub</source>
-        <translation type="unfinished"></translation>
+        <translation>Trở về</translation>
     </message>
     <message>
         <location filename="../src/screens/About.cpp" line="38"/>
@@ -22,7 +17,7 @@
     <message>
         <location filename="../src/screens/About.cpp" line="41"/>
         <source>Version %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Phiên bản %1</translation>
     </message>
 </context>
 <context>
@@ -30,12 +25,31 @@
     <message>
         <location filename="../src/screens/Mods.cpp" line="54"/>
         <source>Install from an extracted folder</source>
-        <translation type="unfinished"></translation>
+        <translation>Cài đặt từ thư mục đã giải nén</translation>
     </message>
     <message>
         <location filename="../src/screens/Mods.cpp" line="55"/>
         <source>Install from an archive file</source>
-        <translation type="unfinished"></translation>
+        <translation>Cài đặt từ tệp nén</translation>
+    </message>
+</context>
+<context>
+    <name>AlternativeVersionsDialogContent</name>
+    <message>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="607"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="608"/>
+        <source>Copy download URL</source>
+        <translation>Sao chép URL tải xuống</translation>
+    </message>
+    <message>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="615"/>
+        <source>Download</source>
+        <translation>Tải xuống</translation>
+    </message>
+    <message>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="620"/>
+        <source>Download mod</source>
+        <translation>Tải xuống mod</translation>
     </message>
 </context>
 <context>
@@ -104,37 +118,37 @@
 <context>
     <name>DownloadDialogContent</name>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="390"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="393"/>
         <source>Downloading %1</source>
         <translation>Đang tải xuống %1</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="400"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="403"/>
         <source>Starting download...</source>
         <translation>Đang bắt đầu tải xuống...</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="404"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="407"/>
         <source>Cancel</source>
-        <translation type="unfinished">Hủy bỏ</translation>
+        <translation>Hủy bỏ</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="417"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="420"/>
         <source>Download cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Tải xuống đã bị hủy.</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="432"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="435"/>
         <source>Downloading... %1 / %2</source>
         <translation>Đang tải xuống... %1 / %2</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="445"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="448"/>
         <source>Extracting mod...</source>
         <translation>Đang trích xuất mod...</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="452"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="455"/>
         <source>Could not access the mod storage path.</source>
         <translation>Không thể truy cập vào điểm lưu trữ mod.</translation>
     </message>
@@ -143,39 +157,39 @@
         <translation type="vanished">Không thể mở tệp nén đã tải xuống.</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="500"/>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="513"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="503"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="516"/>
         <source>Could not extract the downloaded mod: %1</source>
         <translation>Không thể trích xuất mod đã tải xuống: %1</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="477"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="480"/>
         <source>The downloaded mod does not contain a recognizable Ren&apos;Py game structure. Please check the extracted folder at %1 for installation instructions.</source>
-        <translation type="unfinished"></translation>
+        <translation>Mod đã tải xuống không chứa cấu trúc game Ren&apos;Py có thể nhận dạng. Vui lòng kiểm tra thư mục đã giải nén tại %1 để biết hướng dẫn cài đặt.</translation>
     </message>
     <message>
         <source>Installing...</source>
         <translation type="vanished">Đang cài đặt...</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="489"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="492"/>
         <source>Download complete.</source>
         <translation>Tải xuống hoàn tất.</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="502"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="505"/>
         <source>Could not install the downloaded mod: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Không thể cài đặt mod đã tải xuống: %1</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="524"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="527"/>
         <source>Download failed. Please download &amp; install the mod manually.
 Reason: %1</source>
         <translation>Tải xuống thất bại. Vui lòng tải xuống &amp; cài đặt mod theo cách thủ công.
 Lý do: %1</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="538"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="541"/>
         <source>Could not create the temporary download directory. Please check the folder permission of %1</source>
         <translation>Không thể tạo thư mục tải xuống tạm thời. Vui lòng kiểm tra quyền của thư mục %1</translation>
     </message>
@@ -311,21 +325,6 @@ Lý do: %1</translation>
         <translation>Kênh</translation>
     </message>
     <message>
-        <location filename="../src/screens/GlobalSettings.cpp" line="170"/>
-        <source>Stable</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../src/screens/GlobalSettings.cpp" line="171"/>
-        <source>Nightly</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../src/screens/GlobalSettings.cpp" line="172"/>
-        <source>Local</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../src/screens/GlobalSettings.cpp" line="178"/>
         <source>Every startup</source>
         <translation>Mỗi lần mở</translation>
@@ -372,7 +371,7 @@ Lý do: %1</translation>
         <location filename="../src/screens/Home.cpp" line="106"/>
         <location filename="../src/screens/Home.cpp" line="107"/>
         <source>About</source>
-        <translation type="unfinished"></translation>
+        <translation>Giới thiệu</translation>
     </message>
     <message>
         <location filename="../src/screens/Home.cpp" line="140"/>
@@ -424,12 +423,12 @@ Lý do: %1</translation>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="503"/>
         <source>Click to copy mod ID</source>
-        <translation type="unfinished"></translation>
+        <translation>Nhấn để sao chép ID mod</translation>
     </message>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="552"/>
-        <source>Copy</source>
-        <translation type="unfinished"></translation>
+        <source>Create copy</source>
+        <translation>Tạo bản sao</translation>
     </message>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="562"/>
@@ -438,8 +437,9 @@ Lý do: %1</translation>
     </message>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="566"/>
+        <location filename="../src/screens/ModInfo.cpp" line="710"/>
         <source>Edit metadata</source>
-        <translation type="unfinished"></translation>
+        <translation>Chỉnh sửa metadata</translation>
     </message>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="571"/>
@@ -500,7 +500,7 @@ Lý do: %1</translation>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="687"/>
         <source>Failed to launch the mod: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Không thể khởi chạy mod: %1</translation>
     </message>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="696"/>
@@ -516,11 +516,6 @@ Lý do: %1</translation>
         <location filename="../src/screens/ModInfo.cpp" line="698"/>
         <source>This won&apos;t delete the mod&apos;s files, however it&apos;s save states and launcher configs will be removed.</source>
         <translation>Các tệp của bản mod này sẽ không bị xóa, tuy nhiên dữ liệu về các điểm lưu và cài đặt launcher sẽ biến mất.</translation>
-    </message>
-    <message>
-        <location filename="../src/screens/ModInfo.cpp" line="710"/>
-        <source>Edit mod metadata</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/screens/ModInfo.cpp" line="737"/>
@@ -600,88 +595,110 @@ Lý do: %1</translation>
 <context>
     <name>OnlineModInfoDC</name>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="605"/>
         <source>Download</source>
-        <translation>Tải xuống</translation>
+        <translation type="vanished">Tải xuống</translation>
+    </message>
+</context>
+<context>
+    <name>OnlineModInfoScreen</name>
+    <message>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="644"/>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="645"/>
+        <source>Back</source>
+        <translation type="unfinished">Trở về</translation>
+    </message>
+    <message>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="699"/>
+        <source>Download</source>
+        <translation type="unfinished">Tải xuống</translation>
+    </message>
+    <message>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="710"/>
+        <source>Other versions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/screens/OnlineModInfo.cpp" line="713"/>
+        <source>Available versions</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
     <name>OnlineModItem</name>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="825"/>
         <source>Mod information</source>
-        <translation>Thông tin mod</translation>
+        <translation type="vanished">Thông tin mod</translation>
     </message>
 </context>
 <context>
     <name>OnlineModsIndexScreen</name>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="877"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="219"/>
         <source>Search mods</source>
         <translation>Tìm mod</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="917"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="259"/>
         <source>Sort by</source>
         <translation>Sắp xếp theo</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="923"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="265"/>
         <source>Newest</source>
         <translation>Mới nhất</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="924"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="266"/>
         <source>Oldest</source>
         <translation>Cũ nhất</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="925"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="267"/>
         <source>Title A-Z</source>
         <translation>Tên A-Z</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="926"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="268"/>
         <source>Title Z-A</source>
         <translation>Tên Z-A</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="927"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="269"/>
         <source>Author</source>
         <translation>Tác giả</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="1069"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="411"/>
         <source>Page {page} of %1, showing {perPage} mods per page</source>
-        <translation>Trang {page} trên {page}, hiển thị {perPage} mod mỗi trang</translation>
+        <translation>Trang {page} trên %1, hiển thị {perPage} mod mỗi trang</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="1147"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="489"/>
         <source>Back</source>
         <translation>Trở về</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="1148"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="490"/>
         <source>Refresh</source>
         <translation>Tải lại</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="1149"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="491"/>
         <source>First page</source>
         <translation>Trang đầu</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="1150"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="492"/>
         <source>Previous page</source>
         <translation>Trang trước</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="1151"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="493"/>
         <source>Next page</source>
         <translation>Trang tiếp</translation>
     </message>
     <message>
-        <location filename="../src/screens/OnlineModsIndex.cpp" line="1152"/>
+        <location filename="../src/screens/OnlineModsIndex.cpp" line="494"/>
         <source>Last page</source>
         <translation>Trang cuối</translation>
     </message>
@@ -818,17 +835,17 @@ Lý do: %1</translation>
 <context>
     <name>Sidebar</name>
     <message>
-        <location filename="../src/MainWindow.cpp" line="102"/>
+        <location filename="../src/MainWindow.cpp" line="103"/>
         <source>Home</source>
         <translation>Trang chủ</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="114"/>
+        <location filename="../src/MainWindow.cpp" line="119"/>
         <source>Settings</source>
         <translation>Cài đặt</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="118"/>
+        <location filename="../src/MainWindow.cpp" line="123"/>
         <source>Switch profile</source>
         <translation>Chuyển hồ sơ</translation>
     </message>

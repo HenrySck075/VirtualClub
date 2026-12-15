@@ -31,7 +31,7 @@ AboutScreen::AboutScreen(Router* router, QWidget* parent) : QWidget(parent) {
     router->navigate("/home");
   });
 
-  auto* nameLabel = new QLabel(tr("VirtualClub"), content);
+  auto* nameLabel = new QLabel("VirtualClub", content);
   nameLabel->setFont(QFont("Quicksand", 20, QFont::Weight::Bold));
   contentLayout->addWidget(nameLabel);
 
