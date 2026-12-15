@@ -17,7 +17,9 @@
 #include <QColor>
 #include <QPointer>
 #include <optional>
+#include <functional>
 #include "../utils/LucideIcons.hpp"
+#include "DialogWindow.hpp"
 
 
 //  Button Class
@@ -97,7 +99,7 @@ struct DialogOptions {
 };
 
 //  Dialog Class
-class Dialog : public QDialog {
+class Dialog : public DialogWindow {
     Q_OBJECT
 
     friend class DialogContent;
@@ -148,6 +150,8 @@ public:
     void setCloseButtonVisible(bool visible);
 
 private:
+    void beginCloseAnimation(std::function<void()> completion);
+
     static constexpr int BOTTOM_BAR_HEIGHT = 20;
     static constexpr int TITLE_BAR_HEIGHT = 35;
 
@@ -169,6 +173,8 @@ private:
 
     QVariantAnimation* m_closeAnimation = nullptr; 
     bool m_readyToClose = false;
+    bool m_closeAnimationPending = false;
+    std::function<void()> m_closeAnimationCompletion;
 };
 
 
