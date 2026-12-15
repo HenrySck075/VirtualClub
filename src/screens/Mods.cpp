@@ -47,6 +47,7 @@ public:
 
   explicit AddModSourceDialogContent(QWidget* parent = nullptr)
       : DialogContent(parent) {
+    setWindowTitle(tr("Add mod"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(25, 20, 25, 20);
     layout->setSpacing(10);
@@ -510,7 +511,7 @@ void ModsScreen::onAddModButtonClicked() {
             *source = selected;
             content->closeDialog();
           });
-  Dialog::showContentDialog(getMainWindow(), tr("Add mod"), content)
+  Dialog::showContentDialog(getMainWindow(), content)
       .then(getMainWindow(), [source]() {
         if (*source == AddModSourceDialogContent::Source::None)
           return;

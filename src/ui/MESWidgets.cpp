@@ -284,14 +284,15 @@ void OverlayWidget::mouseReleaseEvent(QMouseEvent* event) {
 // ==========================================
 // Dialog Implementation
 // ==========================================
-Dialog::Dialog(const QString& title, 
-              QWidget* content,
-              const QString& openSfx,
-              bool enterEffect,
-              QWidget* parent)
-  : QDialog(parent, Qt::FramelessWindowHint | Qt::Widget) , m_openSfx(this)
+Dialog::Dialog(QWidget* content,
+              QWidget* parent,
+              Options options)
+  : QDialog(parent, Qt::FramelessWindowHint | Qt::Widget),
+    m_noBlock(options.noBlock),
+    m_openSfx(this)
 {
-  if (parent) {
+  const QString title = options.title.value_or(content->windowTitle());
+  if (parent && !m_noBlock) {
     m_overlay = new OverlayWidget(parent);
     m_overlay->show();
     connect(m_overlay, &OverlayWidget::clicked, this, &Dialog::close);
@@ -306,6 +307,8 @@ Dialog::Dialog(const QString& title,
   if (auto dlgContent = qobject_cast<DialogContent*>(content)) {
     m_content = dlgContent;
     m_allowClosing = dlgContent->m_allowClosing;
+    connect(dlgContent, &QWidget::windowTitleChanged,
+            this, &QWidget::setWindowTitle);
   }
 
   // Root layout
@@ -347,9 +350,9 @@ Dialog::Dialog(const QString& title,
   content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   mainLayout->addWidget(content);
 
-  m_openSfx.setSource(QUrl(openSfx));
+  m_openSfx.setSource(QUrl(options.openSfx));
 
-  if (enterEffect) {
+  if (options.enterEffect) {
     m_enterEffectProgress = 0.0;
     auto *effect = new QGraphicsOpacityEffect(content);
     content->setGraphicsEffect(effect);
@@ -396,7 +399,8 @@ bool Dialog::eventFilter(QObject* watched, QEvent* event) {
     auto* mouseEvent = static_cast<QMouseEvent*>(event);
     if (mouseEvent->button() == Qt::LeftButton) {
       auto* widget = qobject_cast<QWidget*>(watched);
-      if (widget && (widget == this || isAncestorOf(widget)) && windowHandle()) {
+      if (m_noBlock && widget && (widget == this || isAncestorOf(widget)) &&
+          windowHandle()) {
         constexpr int resizeMargin = 8;
         const QPoint position = mapFromGlobal(mouseEvent->globalPosition().toPoint());
         Qt::Edges edges;
@@ -422,7 +426,7 @@ bool Dialog::eventFilter(QObject* watched, QEvent* event) {
         return false;
       }
 
-      if (windowHandle()) {
+      if (m_noBlock && windowHandle()) {
         windowHandle()->startSystemMove();
         return true;
       }
@@ -431,6 +435,11 @@ bool Dialog::eventFilter(QObject* watched, QEvent* event) {
     auto* mouseEvent = static_cast<QMouseEvent*>(event);
     auto* widget = qobject_cast<QWidget*>(watched);
     if (widget && (widget == this || isAncestorOf(widget)) && windowHandle()) {
+      if (!m_noBlock) {
+        windowHandle()->unsetCursor();
+        return false;
+      }
+
       constexpr int resizeMargin = 8;
       const QPoint position = mapFromGlobal(mouseEvent->globalPosition().toPoint());
 
@@ -536,8 +545,11 @@ void Dialog::paintEvent(QPaintEvent* /*event*/) {
 }
 
 void Dialog::showEvent(QShowEvent* event) {
-  m_openSfx.play();
   QDialog::showEvent(event);
+  if (!m_noBlock && parentWidget()) {
+    move(parentWidget()->rect().center() - rect().center());
+  }
+  m_openSfx.play();
 }
 
 
@@ -616,7 +628,12 @@ QFuture<bool> Dialog::showActionDialog(QWidget* parent,
 
     contentLayout->addLayout(buttonLayout);
 
-    auto* dlg = new Dialog(title, content, danger ? "qrc:/audio/dialog_danger_open.wav" : "qrc:/audio/dialog_open.wav", false, parent);
+    Options options;
+    options.title = title;
+    options.openSfx = danger ? "qrc:/audio/dialog_danger_open.wav"
+                             : "qrc:/audio/dialog_open.wav";
+    options.enterEffect = false;
+    auto* dlg = new Dialog(content, parent, options);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     auto promise = std::make_shared<QPromise<bool>>();
     promise->start();
@@ -663,7 +680,7 @@ QFuture<bool> Dialog::showActionDialog(QWidget* parent,
     }
     if (parent) {
         // Center dialog over parent window
-        dlg->move(parent->geometry().center() - dlg->rect().center());
+        dlg->move(parent->rect().center() - dlg->rect().center());
     }
 
     dlg->show();
@@ -671,11 +688,9 @@ QFuture<bool> Dialog::showActionDialog(QWidget* parent,
 }
 
 QFuture<void> Dialog::showContentDialog(QWidget* parent,
-                       const QString& title, 
                        DialogContent* content,
-                       QSize size,
-                       QString openSfx) {
-  auto* dlg = new Dialog(title, content, openSfx, true, parent);
+                       Options options) {
+  auto* dlg = new Dialog(content, parent, options);
   dlg->setAttribute(Qt::WA_DeleteOnClose);
   auto promise = std::make_shared<QPromise<void>>();
   promise->start();
@@ -694,8 +709,8 @@ QFuture<void> Dialog::showContentDialog(QWidget* parent,
   connect(dlg, &QObject::destroyed, qApp, [complete]() {
     QTimer::singleShot(0, qApp, complete);
   });
-  if (!size.isEmpty()) {
-    dlg->setFixedSize(size);
+  if (!options.size.isEmpty()) {
+    dlg->setFixedSize(options.size);
   } else {
     // copy size constraints from content
     QSize extraSize{0, BOTTOM_BAR_HEIGHT+TITLE_BAR_HEIGHT};
@@ -708,7 +723,7 @@ QFuture<void> Dialog::showContentDialog(QWidget* parent,
 
   if (parent) {
       // Center dialog over parent window
-      dlg->move(parent->geometry().center() - dlg->rect().center());
+      dlg->move(parent->rect().center() - dlg->rect().center());
   }
 
   dlg->show();

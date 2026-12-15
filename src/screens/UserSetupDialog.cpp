@@ -12,6 +12,7 @@
 class UserSetupDialogContent : public DialogContent {
 public:
   UserSetupDialogContent() {
+    setWindowTitle("Setup user");
     auto s = ProfileSettings::get();
     setAllowClosing(s->contains(STK_BASEPATH));
 
@@ -73,6 +74,7 @@ QFuture<void> showUserSetupDialogIfNeeded(bool force) {
   }
 
   return Dialog::showContentDialog(
-      nullptr, "Setup user", new UserSetupDialogContent(), {451, 600});
+      nullptr, new UserSetupDialogContent(),
+      Dialog::Options{.size = {451, 600}});
 }
 

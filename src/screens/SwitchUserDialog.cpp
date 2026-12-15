@@ -210,6 +210,7 @@ public:
   }
 
   SwitchUserDialogContent() {
+    setWindowTitle(qApp->translate("Sidebar", "Switch profile"));
     auto *layout = new QVBoxLayout(this);
     layout->setAlignment(Qt::AlignTop);
 
@@ -294,7 +295,8 @@ public:
 
 
 void showSwitchUserDialog() {
-  Dialog::showContentDialog(getMainWindow(), qApp->translate("Sidebar", "Switch profile"), new SwitchUserDialogContent(), {300, 500});
+  Dialog::showContentDialog(getMainWindow(), new SwitchUserDialogContent(),
+                            Dialog::Options{.size = {300, 500}});
 }
 
 #include "SwitchUserDialog.moc"

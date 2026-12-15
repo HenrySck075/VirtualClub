@@ -382,6 +382,7 @@ private:
 public:
   explicit DownloadDialogContent(OnlineMod mod, QWidget* parent = nullptr)
     : DialogContent(parent), m_mod(std::move(mod)) {
+    setWindowTitle(tr("Download mod"));
     setAllowClosing(true);
     setFixedWidth(420);
     QPointer<DownloadDialogContent> self(this);
@@ -559,6 +560,7 @@ public:
   explicit AlternativeVersionsDialogContent(OnlineMod mod,
                                             QWidget* parent = nullptr)
       : DialogContent(parent), m_mod(std::move(mod)) {
+    setWindowTitle(tr("Available versions"));
     setFixedWidth(560);
 
     auto* layout = new QVBoxLayout(this);
@@ -617,7 +619,7 @@ public:
         OnlineMod downloadMod = m_mod;
         downloadMod.url = url;
         Dialog::showContentDialog(
-            dialog(), tr("Download mod"),
+            dialog(),
             new DownloadDialogContent(std::move(downloadMod)));
       });
       itemLayout->addWidget(downloadButton);
@@ -699,9 +701,7 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
     auto* downloadButton = new Button(tr("Download"), LucideIcons::download, this);
     connect(downloadButton, &QPushButton::clicked, this, [this]() {
       Dialog::showContentDialog(
-        getMainWindow(),
-        "Download mod",
-        new DownloadDialogContent(m_mod)
+        getMainWindow(), new DownloadDialogContent(m_mod)
       );
     });
 
@@ -710,7 +710,7 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
       alternativeVersionsButton = new Button(tr("Other versions"), this);
       connect(alternativeVersionsButton, &QPushButton::clicked, this, [this]() {
         Dialog::showContentDialog(
-            getMainWindow(), tr("Available versions"),
+            getMainWindow(),
             new AlternativeVersionsDialogContent(m_mod));
       });
     }

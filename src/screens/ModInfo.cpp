@@ -177,9 +177,7 @@ protected:
                     keyEvent->modifiers().testFlag(Qt::ShiftModifier)
               : keyEvent->key() != Qt::Key_Shift &&
                     keyEvent->modifiers().testFlag(Qt::ShiftModifier);
-      if (dialog())
-        dialog()->setWindowTitle(shiftHeld ? tr("Delete save")
-                                           : tr("Select save"));
+      setWindowTitle(shiftHeld ? tr("Delete save") : tr("Select save"));
     }
     return DialogContent::eventFilter(watched, event);
   }
@@ -210,6 +208,7 @@ public:
   explicit SaveSelectDialogContent(const ModsIndex::Mod &mod,
                                    ModInfoScreen *mic)
     : m_mod(mod), m_modInfoScreen(mic) {
+    setWindowTitle(qApp->translate("SaveSelectDialogContent", "Select save"));
     qApp->installEventFilter(this);
     auto saveDir = getRenpySaveDirectory() / mod.id;
     auto fallbackSaveDir = std::filesystem::path(mod.modPath) / "game" / "saves";
@@ -367,6 +366,7 @@ public:
   explicit EditModDialogContent(const ModsIndex::Mod& mod,
                                 ModInfoScreen* modInfoScreen)
     : m_mod(mod), m_modInfoScreen(modInfoScreen) {
+    setWindowTitle(tr("Edit mod metadata"));
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(8);
     layout->setAlignment(Qt::AlignTop);
@@ -547,10 +547,9 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
 
   m_playFromSaveButton = new Button(tr("...from save"), LucideIcons::rotate_cw_clock);
   connect(m_playFromSaveButton, &Button::clicked, [this](){
-    Dialog::showContentDialog(getMainWindow(), qApp->translate("SaveSelectDialogContent", "Select save"),
-                              new SaveSelectDialogContent(
-                                  m_mod.value(), this),
-                              {860, 600});
+    Dialog::showContentDialog(
+        getMainWindow(), new SaveSelectDialogContent(m_mod.value(), this),
+        Dialog::Options{.size = {860, 600}});
   });
   m_playFromSaveButton->setToolTip(tr("Start the mod from save file"));
   contentLayout->addWidget(m_playFromSaveButton);
@@ -714,9 +713,9 @@ void ModInfoScreen::onDeleteButtonClicked() {
 
 void ModInfoScreen::onEditButtonClicked() {
   if (!m_mod) return;
-  Dialog::showContentDialog(getMainWindow(), tr("Edit mod metadata"),
-                            new EditModDialogContent(m_mod.value(), this),
-                            {520, 520});
+  Dialog::showContentDialog(
+      getMainWindow(), new EditModDialogContent(m_mod.value(), this),
+      Dialog::Options{.size = {520, 520}});
 }
 
 void ModInfoScreen::setMutationWidgetsEnabled(bool enabled) {

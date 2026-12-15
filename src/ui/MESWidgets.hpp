@@ -16,6 +16,7 @@
 #include <QCheckBox>
 #include <QColor>
 #include <QPointer>
+#include <optional>
 #include "../utils/LucideIcons.hpp"
 
 
@@ -87,22 +88,30 @@ public:
   explicit DialogContent(QWidget* parent = nullptr) : QWidget(parent) {};
 };
 
+struct DialogOptions {
+    std::optional<QString> title;
+    QSize size{};
+    QString openSfx = "qrc:/audio/sidebar_click.wav";
+    bool enterEffect = true;
+    bool noBlock = false;
+};
+
 //  Dialog Class
 class Dialog : public QDialog {
     Q_OBJECT
 
     friend class DialogContent;
 public:
+    using Options = DialogOptions;
+
     enum DialogType {
         Confirm, // Single OK button
         YesNo    // Yes / No buttons
     };
 
-    explicit Dialog(const QString& title, 
-                      QWidget* content,
-                      const QString& openSfx,
-                      bool enterEffect = true,
-                      QWidget* parent = nullptr);
+    explicit Dialog(QWidget* content,
+                    QWidget* parent = nullptr,
+                    Options options = {});
 
     // Call this static helper to launch the dialog over a target parent window
     static QFuture<bool> showActionDialog(QWidget* parent,
@@ -112,10 +121,8 @@ public:
                            DialogType type = YesNo,
                            bool danger = false);
     static QFuture<void> showContentDialog(QWidget* parent,
-                           const QString& title, 
                            DialogContent* content,
-                           QSize size = {},
-                           QString openSfx = "qrc:/audio/sidebar_click.wav");
+                           Options options = {});
 
 signals:
     void closed();
@@ -147,6 +154,7 @@ private:
     // Dragging state
     bool m_isDragging = false;
     QPoint m_dragPosition;
+    bool m_noBlock = false;
     
     QColor m_purpleColor{137, 35, 137};
 
