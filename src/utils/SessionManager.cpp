@@ -7,7 +7,11 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <algorithm>
+#include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 #include "macros.h"
 #include "TrayIcon.hpp"
 #include "vfs/vfs.hpp"
@@ -88,6 +92,57 @@ QString SessionManager::mountPathOf(std::string modId) {
 }
 
 namespace fs = std::filesystem;
+
+namespace {
+std::optional<QString> findPythonHome(const fs::path& pythonwPath,
+                                      const fs::path& mountPath) {
+    const auto pythonwParentPath = pythonwPath.parent_path();
+    const auto libDir = mountPath / "lib";
+    fs::path prefix;
+    fs::path execPrefix;
+
+    if (pythonwParentPath.filename().string().starts_with("py3-")) {
+        std::error_code error;
+        std::vector<fs::path> python3Directories;
+        for (fs::directory_iterator it(libDir, error), end; !error && it != end; it.increment(error)) {
+            if (it->is_directory(error) &&
+                it->path().filename().string().starts_with("python3.")) {
+                python3Directories.push_back(it->path());
+            }
+        }
+        if (error || python3Directories.empty()) {
+            return std::nullopt;
+        }
+        std::sort(python3Directories.begin(), python3Directories.end());
+        prefix = python3Directories.back();
+        execPrefix = pythonwParentPath;
+    } else {
+        prefix = libDir / "pythonlib2.7";
+        const auto pythonLibraryPath = pythonwParentPath /
+            (pythonwPath.extension() == ".exe"
+                 ? fs::path("Lib")
+                 : fs::path("lib") / "python2.7");
+        std::error_code error;
+        if (!fs::is_directory(pythonLibraryPath, error) || error) {
+            return std::nullopt;
+        }
+        execPrefix = pythonwParentPath;
+    }
+
+    std::error_code error;
+    if (!fs::is_directory(prefix, error) || error) {
+        return std::nullopt;
+    }
+
+    const auto pathSeparator =
+#ifdef _WIN32
+        ';';
+#else
+        pythonwPath.extension() == ".exe" ? ';' : ':';
+#endif
+    return QString::fromStdString(prefix.string() + pathSeparator + execPrefix.string());
+}
+}
 
 void spawn_process(
     const QString& command,
@@ -383,23 +438,82 @@ void SessionManager::launch(ModsIndex::Mod& mod, std::function<void()> startedCa
   
 
   std::string modId = mod.id;
+  auto didNotifyStarted = std::make_shared<bool>(false);
 
-  spawn_process(
-      launchCommand, QString::fromStdString(mountPath.string()), argv, extra_env,
-      [modId, startedCallback](pid_t pid) {
-          
+  auto onCreated = [modId, startedCallback, didNotifyStarted](pid_t pid) {
           g_playingMods[modId] = pid;
-          ModsIndex::get()->addModToRecentlyPlayed(modId);
-          TrayIcon::updateTooltip();
-          startedCallback();
-      },
-      [modId, exitedCallback](int exit_code) {
+          if (!*didNotifyStarted) {
+              *didNotifyStarted = true;
+              ModsIndex::get()->addModToRecentlyPlayed(modId);
+              TrayIcon::updateTooltip();
+              startedCallback();
+          }
+      };
+  auto onExit = [modId, exitedCallback](int exit_code) {
           
           g_playingMods.erase(modId);
           if (exit_code == 0) SessionManager::unmount(modId);
           exitedCallback();
+      };
+  const QString workingDirectory = QString::fromStdString(mountPath.string());
+  auto launchGame = [launchCommand, workingDirectory, argv, onCreated, onExit](
+                        const QStringList& environment) {
+      spawn_process(launchCommand, workingDirectory, argv, environment, onCreated, onExit);
+  };
+
+  QStringList probeArguments = launchPrefixArgs;
+  probeArguments << "-E" << "-c" << "import sys; sys.exit(0)";
+  auto probe = new QProcess();
+  probe->setProgram(launchCommand);
+  probe->setArguments(probeArguments);
+  probe->setWorkingDirectory(workingDirectory);
+  auto probeEnvironment = QProcessEnvironment::systemEnvironment();
+  for (const auto& envVar : extra_env) {
+      const auto separator = envVar.indexOf('=');
+      if (separator != -1) {
+          probeEnvironment.insert(envVar.left(separator), envVar.mid(separator + 1));
       }
-  );
+  }
+  probe->setProcessEnvironment(probeEnvironment);
+  auto probeStderr = std::make_shared<QByteArray>();
+  auto probeHandled = std::make_shared<bool>(false);
+  QObject::connect(probe, &QProcess::readyReadStandardError, probe,
+                   [probe, probeStderr]() {
+                       probeStderr->append(probe->readAllStandardError());
+                   });
+  auto finishProbe = [probe, probeStderr, probeHandled, pythonwPath = *pythonwPath,
+                      mountPath, extra_env, launchGame]() {
+      if (*probeHandled) {
+          return;
+      }
+      *probeHandled = true;
+      probeStderr->append(probe->readAllStandardError());
+      if (!probeStderr->isEmpty()) {
+          qDebug().noquote() << "[python probe stderr]" << QString::fromUtf8(*probeStderr);
+      }
+      QStringList gameEnvironment = extra_env;
+      if (probeStderr->contains("Could not find platform independent libraries <prefix>")) {
+          const auto pythonHome = findPythonHome(pythonwPath, mountPath);
+          if (pythonHome) {
+              gameEnvironment << "PYTHONHOME=" + *pythonHome;
+          }
+      }
+      probe->deleteLater();
+      launchGame(gameEnvironment);
+  };
+  QObject::connect(probe, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                   probe, [finishProbe](int, QProcess::ExitStatus) {
+                       finishProbe();
+                   });
+  QObject::connect(probe, &QProcess::errorOccurred, probe,
+                   [probe, finishProbe](QProcess::ProcessError error) {
+                       if (error == QProcess::FailedToStart) {
+                           qWarning() << "Could not start Python preflight probe:"
+                                      << probe->program() << probe->errorString();
+                           finishProbe();
+                       }
+                   });
+  probe->start();
 }
 
 void SessionManager::unmount(ModsIndex::Mod& mod) {unmount(mod.id);}
