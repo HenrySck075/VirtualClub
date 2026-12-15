@@ -105,6 +105,7 @@ void spawn_process(
   process->setWorkingDirectory(cwd);
   auto env = QProcessEnvironment::systemEnvironment();
 
+
   for (const auto& envVar : extra_env) {
       auto parts = envVar.split('=');
       if (parts.size() == 2) {
@@ -114,6 +115,8 @@ void spawn_process(
 
   process->setProcessEnvironment(env);
   
+  qDebug() << "Spawning process:" << command << argv
+           << "in cwd" << cwd << "\n" << "env:\n" << env.toStringList();
   
   struct StreamBuffer {
       QByteArray buffer;

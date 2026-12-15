@@ -59,6 +59,7 @@ public:
     : QObject(parent), m_downloader(new FileDownloader(this)) {
     connect(m_downloader, &FileDownloader::progress, this, &OnlineModDownloader::progress);
     connect(m_downloader, &FileDownloader::failed, this, &OnlineModDownloader::failed);
+    connect(m_downloader, &FileDownloader::storageFull, this, &OnlineModDownloader::storageFull);
     connect(m_downloader, &FileDownloader::cancelled, this, &OnlineModDownloader::cancelled);
     connect(m_downloader, &FileDownloader::finished, this, &OnlineModDownloader::finished);
   }
@@ -105,6 +106,7 @@ signals:
   void progress(qint64 bytesReceived, qint64 bytesTotal);
   void finished(const QString& filePath);
   void failed(const QString& errorString);
+  void storageFull();
   void cancelled();
 
 private slots:
@@ -421,6 +423,13 @@ public:
       self->m_statusLabel->setText(tr("Download cancelled."));
       self->finishTask();
     });
+    connect(m_downloader, &OnlineModDownloader::storageFull, this, [self]() {
+      if (!self) return;
+      self->m_statusLabel->setText(
+          tr("The disk containing the launcher storage directory is out of space. "
+             "Change the directory in Global Settings, then try again."));
+      self->finishTask();
+    });
     // opens the mod url in the default browser if the download fails 
     // might not be ideal in a few cases though
     auto fallbackRoute = [self, modUrl = m_mod.url]() {
@@ -497,8 +506,13 @@ public:
         } catch (const ModArchiveInstaller::Error& error) {
           QMetaObject::invokeMethod(
               qApp, [self, fallbackRoute, errorMessage = error.what(),
+                     storageFull = error.storageFull,
                      stage = error.stage]() {
                 if (!self) return;
+                if (storageFull) {
+                  emit self->m_downloader->storageFull();
+                  return;
+                }
                 const QString message =
                     stage == ModArchiveInstaller::ErrorStage::Extraction
                         ? tr("Could not extract the downloaded mod: %1")

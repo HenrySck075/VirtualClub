@@ -5,6 +5,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <QDir>
+#include <cerrno>
 #include <filesystem>
 #include <stdexcept>
 #include <string_view>
@@ -22,6 +23,17 @@ bool isSafeArchivePath(const char* filename) {
     }
   }
   return true;
+}
+
+bool isOutOfStorage(int errorNumber) {
+  if (errorNumber == ENOSPC) {
+    return true;
+  }
+#ifdef EDQUOT
+  return errorNumber == EDQUOT;
+#else
+  return false;
+#endif
 }
 
 int countArchiveEntries(const char* archiveName) {
@@ -100,10 +112,11 @@ std::string extractArchive(const char* archiveName, const char* extractDirectory
       const char* message = archive_error_string(disk);
       const std::string error =
           message ? message : "Could not write an extracted file.";
+      const bool storageFull = isOutOfStorage(archive_errno(disk));
       archive_write_free(disk);
       archive_read_free(archive);
       throw ModArchiveInstaller::Error(ModArchiveInstaller::ErrorStage::Extraction,
-                                       error);
+                                       error, storageFull);
     }
 
     const void* buffer = nullptr;
@@ -112,14 +125,16 @@ std::string extractArchive(const char* archiveName, const char* extractDirectory
     int readResult = ARCHIVE_OK;
     while ((readResult = archive_read_data_block(archive, &buffer, &size,
                                                  &offset)) == ARCHIVE_OK) {
-      if (archive_write_data(disk, buffer, size) < 0) {
+      const la_ssize_t bytesWritten = archive_write_data(disk, buffer, size);
+      if (bytesWritten < 0 || static_cast<size_t>(bytesWritten) != size) {
         const char* message = archive_error_string(disk);
         const std::string error =
             message ? message : "Could not write an extracted file.";
+        const bool storageFull = isOutOfStorage(archive_errno(disk));
         archive_write_free(disk);
         archive_read_free(archive);
         throw ModArchiveInstaller::Error(
-            ModArchiveInstaller::ErrorStage::Extraction, error);
+            ModArchiveInstaller::ErrorStage::Extraction, error, storageFull);
       }
     }
     if (readResult != ARCHIVE_EOF) {
@@ -136,10 +151,11 @@ std::string extractArchive(const char* archiveName, const char* extractDirectory
       const char* message = archive_error_string(disk);
       const std::string error =
           message ? message : "Could not finish extracting an archive entry.";
+      const bool storageFull = isOutOfStorage(archive_errno(disk));
       archive_write_free(disk);
       archive_read_free(archive);
       throw ModArchiveInstaller::Error(ModArchiveInstaller::ErrorStage::Extraction,
-                                       error);
+                                       error, storageFull);
     }
 
     const std::string_view memberView(memberName);

@@ -517,7 +517,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   headerLayout2->addWidget(m_modIdLabel);
 
   auto* openModDirButton = new Button(LucideIcons::folder);
-  openModDirButton->setText(tr("Open mod directory"));
+  openModDirButton->setText(tr("Open mod folder"));
   connect(openModDirButton, &Button::clicked, this, &ModInfoScreen::onOpenModDirClicked);
   headerLayout2->addWidget(openModDirButton, 0, Qt::AlignLeft);
 
@@ -573,7 +573,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
           &ModInfoScreen::onEditButtonClicked);
   contentLayout->addWidget(m_editButton);
 
-  auto openMountDirButton = new Button(tr("Open mount folder"),LucideIcons::folder_open_dot);
+  auto openMountDirButton = new Button(tr("Open virtual folder"),LucideIcons::folder_open_dot);
   connect(openMountDirButton, &Button::clicked, this, [this](){
     if (m_mod.has_value()) {
       SessionManager::mount(m_mod.value());

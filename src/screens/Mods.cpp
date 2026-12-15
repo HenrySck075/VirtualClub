@@ -522,7 +522,7 @@ void ModsScreen::onAddModButtonClicked() {
               getMainWindow(), tr("Select a mod directory."));
         } else if (*source == AddModSourceDialogContent::Source::Archive) {
           modPath = QFileDialog::getOpenFileName(
-              getMainWindow(), tr("Select a mod archive"), QString(),
+              getMainWindow(), tr("Select a mod archive."), QString(),
               tr("Archive file")
               +
               // archive formats that LibArchive supports

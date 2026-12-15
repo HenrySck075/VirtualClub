@@ -20,10 +20,11 @@ enum class ErrorStage {
 
 class Error : public std::runtime_error {
 public:
-  Error(ErrorStage stage, const std::string& message)
-      : std::runtime_error(message), stage(stage) {}
+  Error(ErrorStage stage, const std::string& message, bool storageFull = false)
+      : std::runtime_error(message), stage(stage), storageFull(storageFull) {}
 
   ErrorStage stage;
+  bool storageFull;
 };
 
 using ProgressCallback = std::function<void(int extractedFiles, int totalFiles)>;

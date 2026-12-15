@@ -20,6 +20,7 @@ signals:
   void progress(qint64 bytesReceived, qint64 bytesTotal);
   void finished(const QString &filePath);
   void failed(const QString &errorString);
+  void storageFull();
   void cancelled();
 
 private slots:
@@ -27,6 +28,8 @@ private slots:
   void onDownloadFinished();
 
 private:
+  void reportFileFailure(const QString &errorString);
+
   QNetworkAccessManager m_networkManager;
   QNetworkReply *m_currentReply = nullptr;
   std::unique_ptr<QSaveFile> m_saveFile;

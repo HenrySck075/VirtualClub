@@ -1,15 +1,23 @@
 #include "GlobalSettings.hpp"
 
 #include <QDir>
+#include <QApplication>
+#include <QEventLoop>
 #include <QFileDialog>
+#include <QFile>
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
+#include <QStringList>
 #include <QVBoxLayout>
 #include <QComboBox>
 #include <QDateTime>
+#include <filesystem>
+#include <functional>
+#include <optional>
 #include <string_view>
 
 #include "../ui/GradientBackground.hpp"
@@ -21,44 +29,278 @@
 #include "utils/LucideIcons.hpp"
 #include "utils/AutoUpdater.hpp"
 
-namespace {
-bool moveStorageContents(const QString& sourcePath, const QString& destinationPath) {
-  QDir source(sourcePath);
-  QDir destination(destinationPath);
+namespace LauncherStorageUtils {
+  Q_NAMESPACE;
 
-#define verify(condition,...) if (condition) {qDebug() << "moveStorageContents():"<<__VA_ARGS__; return false;}
+// have you guys considere
+inline QString tr(const char *s, const char *c = nullptr, int n = -1)
+{
+  return staticMetaObject.tr(s, c, n);
+}
 
-  verify(!source.exists() || !destination.exists(), (source.exists() ? "destination" : "source") << "doesn't exist");
+std::filesystem::path nativePath(const QString& path) {
+#ifdef Q_OS_WIN
+  return std::filesystem::path(path.toStdWString());
+#else
+  const QByteArray encodedPath = path.toUtf8();
+  return std::filesystem::path(encodedPath.constData());
+#endif
+}
+
+struct StorageWork {
+  qint64 entries = 0;
+  qint64 bytes = 0;
+};
+
+StorageWork measureStorageWork(const QString& path) {
+  const QFileInfo info(path);
+  StorageWork work{1, 0};
+  if (info.isSymLink()) {
+    return work;
+  }
+  if (info.isDir()) {
+    const QDir directory(path);
+    const auto entries = directory.entryInfoList(
+        QDir::AllEntries | QDir::NoDotAndDotDot,
+        QDir::DirsFirst | QDir::Name
+    );
+    for (const QFileInfo& entry : entries) {
+      const StorageWork child = measureStorageWork(entry.filePath());
+      work.entries += child.entries;
+      work.bytes += child.bytes;
+    }
+  } else {
+    work.bytes = info.size();
+  }
+  return work;
+}
+
+std::optional<QString> copyStorageEntry(
+    const QString& sourcePath,
+    const QString& destinationPath,
+    const std::function<void(qint64)>& advance
+) {
+  const QFileInfo sourceInfo(sourcePath);
+  if (sourceInfo.isSymLink()) {
+    const QString targetPath = sourceInfo.symLinkTarget();
+    if (targetPath.isEmpty()) {
+      return tr("Could not resolve symbolic link target for \"%1\".").arg(sourcePath);
+    }
+
+    std::error_code error;
+    if (sourceInfo.isDir()) {
+      std::filesystem::create_directory_symlink(
+          nativePath(targetPath), nativePath(destinationPath), error);
+    } else {
+      std::filesystem::create_symlink(
+          nativePath(targetPath), nativePath(destinationPath), error);
+    }
+    if (error) {
+      return tr("Could not recreate symbolic link \"%1\" at \"%2\": %3")
+          .arg(sourcePath, destinationPath, QString::fromStdString(error.message()));
+    }
+    advance(1);
+    return std::nullopt;
+  }
+
+  if (sourceInfo.isDir()) {
+    // only create the destination directory if it doesn't exist (for some reason)
+    if (!QDir(destinationPath).exists()) {
+      if (!QDir().mkdir(destinationPath)) {
+        return tr("Could not create destination directory \"%1\".")
+            .arg(destinationPath);
+      }
+    }
+
+    const QDir sourceDirectory(sourcePath);
+    const auto entries = sourceDirectory.entryInfoList(
+        QDir::AllEntries | QDir::NoDotAndDotDot,
+        QDir::DirsFirst | QDir::Name
+    );
+    for (const QFileInfo& entry : entries) {
+      if (const auto error = copyStorageEntry(
+              entry.filePath(), QDir(destinationPath).filePath(entry.fileName()), advance)) {
+        return error;
+      }
+    }
+    advance(1);
+    return std::nullopt;
+  }
+
+  QFile sourceFile(sourcePath);
+  if (!sourceFile.open(QIODevice::ReadOnly)) {
+    return tr("Could not open \"%1\" for reading: %2")
+        .arg(sourcePath, sourceFile.errorString());
+  }
+
+  QFile destinationFile(destinationPath);
+  if (!destinationFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+    return tr("Could not create \"%1\": %2")
+        .arg(destinationPath, destinationFile.errorString());
+  }
+
+  QByteArray buffer(1024 * 1024, Qt::Uninitialized);
+  while (true) {
+    const qint64 bytesRead = sourceFile.read(buffer.data(), buffer.size());
+    if (bytesRead < 0) {
+      return tr("Could not read \"%1\": %2")
+          .arg(sourcePath, sourceFile.errorString());
+    }
+    if (bytesRead == 0) {
+      break;
+    }
+
+    qint64 bytesWritten = 0;
+    while (bytesWritten < bytesRead) {
+      const qint64 count = destinationFile.write(
+          buffer.constData() + bytesWritten, bytesRead - bytesWritten);
+      if (count < 0) {
+        return tr("Could not write \"%1\": %2")
+            .arg(destinationPath, destinationFile.errorString());
+      }
+      if (count == 0) {
+        return tr("Could not finish writing \"%1\".")
+            .arg(destinationPath);
+      }
+      bytesWritten += count;
+    }
+    advance(bytesRead);
+  }
+
+  if (!destinationFile.setPermissions(sourceInfo.permissions())) {
+    return tr("Could not copy \"%1\" to \"%2\": %3")
+        .arg(sourcePath, destinationPath, destinationFile.errorString());
+  }
+  advance(1);
+  return std::nullopt;
+}
+
+std::optional<QString> removeStorageEntry(
+    const QString& path, const std::function<void()>& advance = {}) {
+  const QFileInfo info(path);
+  if (info.isDir() && !info.isSymLink()) {
+    const auto entries = QDir(path).entryInfoList(
+        QDir::AllEntries | QDir::NoDotAndDotDot,
+        QDir::DirsFirst | QDir::Name
+    );
+    for (const QFileInfo& entry : entries) {
+      if (const auto error = removeStorageEntry(entry.filePath(), advance)) {
+        return error;
+      }
+    }
+    if (!QDir().rmdir(path)) {
+      return tr("Could not remove source directory \"%1\".").arg(path);
+    }
+  } else {
+    QFile file(path);
+    if (!file.remove()) {
+      return tr("Could not remove source file \"%1\": %2")
+          .arg(path, file.errorString());
+    }
+  }
+  if (advance) {
+    advance();
+  }
+  return std::nullopt;
+}
+
+std::optional<QString> moveStorageContents(
+    const QString& sourcePath,
+    const QString& destinationPath,
+    QProgressDialog& progress
+) {
+  const QDir source(sourcePath);
+  const QDir destination(destinationPath);
+  if (!source.exists()) {
+    return tr("The source directory does not exist: \"%1\".").arg(sourcePath);
+  }
+  if (!destination.exists()) {
+    return tr("The destination directory does not exist: \"%1\".").arg(destinationPath);
+  }
 
   const QString sourceCanonicalPath = QFileInfo(sourcePath).canonicalFilePath();
   const QString destinationCanonicalPath = QFileInfo(destinationPath).canonicalFilePath();
-
-  verify(sourceCanonicalPath.isEmpty(), "source directory is somehow empty");
-  verify(!destinationCanonicalPath.isEmpty(), "destination directory is not empty");
-  verify(destinationCanonicalPath == sourceCanonicalPath, "source is the same as dest");
-  verify(destinationCanonicalPath.startsWith(sourceCanonicalPath + QDir::separator()), "dest is a subfolder of source");
-  verify(sourceCanonicalPath.startsWith(destinationCanonicalPath + QDir::separator()), "source is a subfolder of dest");
+  if (sourceCanonicalPath.isEmpty()) {
+    return tr("Could not resolve the source directory: \"%1\".").arg(sourcePath);
+  }
+  if (destinationCanonicalPath.isEmpty()) {
+    return tr("Could not resolve the destination directory: \"%1\".").arg(destinationPath);
+  }
+  if (destinationCanonicalPath == sourceCanonicalPath) {
+    return tr("The source and destination directories are the same.");
+  }
+  if (destinationCanonicalPath.startsWith(sourceCanonicalPath + QDir::separator())) {
+    return tr("The destination directory is inside the source directory.");
+  }
+  if (sourceCanonicalPath.startsWith(destinationCanonicalPath + QDir::separator())) {
+    return tr("The source directory is inside the destination directory.");
+  }
 
   const auto entries = source.entryInfoList(
       QDir::AllEntries | QDir::NoDotAndDotDot,
       QDir::DirsFirst | QDir::Name
   );
-
   for (const QFileInfo& entry : entries) {
     const QString destinationEntry = destination.filePath(entry.fileName());
     if (QFileInfo::exists(destinationEntry)) {
-      return false;
+      return tr("The destination already contains \"%1\".")
+          .arg(destinationEntry);
+    }
+  }
+
+  StorageWork work;
+  for (const QFileInfo& entry : entries) {
+    const StorageWork entryWork = measureStorageWork(entry.filePath());
+    work.entries += entryWork.entries;
+    work.bytes += entryWork.bytes;
+  }
+  const qint64 totalWork = work.bytes + work.entries * 2;
+  progress.setRange(0, 1000);
+  progress.setValue(0);
+  qint64 completedWork = 0;
+  const auto updateProgress = [&progress, totalWork, &completedWork](const QString& phase, qint64 amount) {
+    completedWork += amount;
+    const int value = totalWork > 0
+        ? static_cast<int>(static_cast<long double>(completedWork) * 1000 / totalWork)
+        : 1000;
+    progress.setLabelText(phase);
+    progress.setValue(qMin(value, 1000));
+    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+  };
+
+  QStringList copiedEntries;
+  for (const QFileInfo& entry : entries) {
+    const QString destinationEntry = destination.filePath(entry.fileName());
+    copiedEntries.append(destinationEntry);
+    if (const auto error = copyStorageEntry(
+            entry.filePath(), destinationEntry,
+            [&updateProgress](qint64 amount) {
+              updateProgress(tr("Copying launcher data..."), amount);
+            })) {
+      QString cleanupError;
+      for (auto it = copiedEntries.crbegin(); it != copiedEntries.crend(); ++it) {
+        if (const auto cleanup = removeStorageEntry(*it)) {
+          cleanupError = *cleanup;
+          break;
+        }
+      }
+      if (!cleanupError.isEmpty()) {
+        return tr("%1 Also, %2").arg(*error, cleanupError);
+      }
+      return error;
     }
   }
 
   for (const QFileInfo& entry : entries) {
-    const QString destinationEntry = destination.filePath(entry.fileName());
-    if (!source.rename(entry.fileName(), destinationEntry)) {
-      return false;
+    if (const auto error = removeStorageEntry(
+            entry.filePath(), [&updateProgress]() {
+              updateProgress(tr("Removing old launcher data..."), 1);
+            })) {
+      return error;
     }
   }
-
-  return true;
+  progress.setValue(1000);
+  return std::nullopt;
 }
 }
 
@@ -139,12 +381,24 @@ GlobalSettingsScreen::GlobalSettingsScreen(Router *router, QWidget *parent) : QW
           if (!confirmed)
             return;
 
-          if (!moveStorageContents(currentPath, selectedPath)) {
+          QProgressDialog progress(
+              tr("Preparing to move launcher data..."), QString(), 0, 0, this);
+          progress.setWindowTitle(tr("Moving launcher storage"));
+          progress.setCancelButton(nullptr);
+          progress.setWindowModality(Qt::ApplicationModal);
+          progress.setMinimumDuration(0);
+          progress.setAutoClose(false);
+          progress.setAutoReset(false);
+          progress.show();
+
+          const auto error = LauncherStorageUtils::moveStorageContents(currentPath, selectedPath, progress);
+          progress.close();
+          if (error) {
             Dialog::showActionDialog(
                 getMainWindow(), tr("Storage path not changed"),
                 tr("Could not move all launcher data to the selected "
                    "directory."),
-                tr("Choose an empty directory and try again."),
+                *error,
                 Dialog::DialogType::Confirm, true);
             return;
           }
@@ -215,3 +469,5 @@ GlobalSettingsScreen::GlobalSettingsScreen(Router *router, QWidget *parent) : QW
     });
   }
 }
+
+#include "GlobalSettings.moc"

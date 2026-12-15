@@ -1,7 +1,33 @@
 #include "FileDownloader.hpp"
 #include <QDebug>
+#include <QStorageInfo>
+
+namespace {
+
+bool isOutOfStorage(const QString& errorString, const QString& destinationPath) {
+    const QString normalizedError = errorString.toLower();
+    if (normalizedError.contains("no space left") ||
+        normalizedError.contains("not enough space") ||
+        normalizedError.contains("disk full") ||
+        normalizedError.contains("quota exceeded")) {
+        return true;
+    }
+
+    const QStorageInfo storage(destinationPath);
+    return storage.isValid() && storage.bytesAvailable() == 0;
+}
+
+}
 
 FileDownloader::FileDownloader(QObject *parent) : QObject(parent) {}
+
+void FileDownloader::reportFileFailure(const QString& errorString) {
+    if (isOutOfStorage(errorString, m_destinationPath)) {
+        emit storageFull();
+    } else {
+        emit failed(errorString);
+    }
+}
 
 void FileDownloader::cancel() {
     if (m_cancelled) return;
@@ -41,7 +67,11 @@ void FileDownloader::download(const QUrl &url, const QString &destinationFilePat
 
     m_saveFile = std::make_unique<QSaveFile>(m_destinationPath);
     if (!m_saveFile->open(QIODevice::WriteOnly)) {
-        emit failed(QString("Could not open destination file path for writing: %1").arg(m_destinationPath));
+        const QString error = m_saveFile->errorString();
+        m_saveFile.reset();
+        reportFileFailure(
+            QString("Could not open destination file path for writing: %1 (%2)")
+                .arg(m_destinationPath, error));
         return;
     }
 
@@ -65,11 +95,21 @@ void FileDownloader::onDownloadFinished() {
     }
 
     if (m_currentReply->error() == QNetworkReply::NoError) {
-        m_saveFile->write(m_currentReply->readAll());
-        if (m_saveFile->commit()) {
+        const QByteArray data = m_currentReply->readAll();
+        const qint64 bytesWritten = m_saveFile->write(data);
+        if (bytesWritten != data.size()) {
+            const QString error = m_saveFile->errorString();
+            m_saveFile->cancelWriting();
+            m_saveFile.reset();
+            reportFileFailure(error);
+        } else if (m_saveFile->commit()) {
             emit finished(m_destinationPath);
         } else {
-            emit failed("Failed to commit downloaded bytes to storage.");
+            const QString error = m_saveFile->errorString();
+            m_saveFile.reset();
+            reportFileFailure(error.isEmpty()
+                                  ? "Failed to commit downloaded bytes to storage."
+                                  : error);
         }
     } else {
         QString err = m_currentReply->errorString();
