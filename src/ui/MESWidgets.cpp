@@ -8,6 +8,9 @@
 #include <QGraphicsDropShadowEffect>
 #include <QTimer>
 #include <QWindow>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QStyle>
 
 #include "../utils/EventFilters.hpp"
 #include "consts.hpp"
@@ -288,7 +291,7 @@ void OverlayWidget::mouseReleaseEvent(QMouseEvent* event) {
 Dialog::Dialog(QWidget* content,
               QWidget* parent,
               Options options)
-  : DialogWindow(parent),
+  : QDialog(parent, Qt::FramelessWindowHint),
     m_noBlock(options.noBlock),
     m_openSfx(this)
 {
@@ -391,10 +394,8 @@ Dialog::Dialog(QWidget* content,
       emit anim->valueChanged(value);
     });
     connect(m_closeAnimation, &QVariantAnimation::finished, this, [this]() {
-      if (m_closeAnimationCompletion) {
-        auto completion = std::move(m_closeAnimationCompletion);
-        completion();
-      }
+      m_readyToClose = true;
+      this->close();
     });
 
     // Auto-delete when finished
@@ -405,6 +406,11 @@ Dialog::Dialog(QWidget* content,
 }
 
 bool Dialog::eventFilter(QObject* watched, QEvent* event) {
+  if (!m_noBlock && watched == parentWidget() &&
+      (event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
+    centerOnParentOrScreen();
+  }
+
   if (event->type() == QEvent::MouseButtonPress) {
     auto* mouseEvent = static_cast<QMouseEvent*>(event);
     if (mouseEvent->button() == Qt::LeftButton) {
@@ -487,21 +493,20 @@ void Dialog::closeEvent(QCloseEvent* event) {
     return;
   }
   if (!m_readyToClose) {
-    event->ignore();
-    if (!m_closeAnimationPending) {
-      emit closed();
-      if (m_overlay) {
-        m_overlay->deleteLater();
-        m_overlay = nullptr;
-      }
-      beginCloseAnimation([this]() {
-        m_readyToClose = true;
-        QDialog::close();
-      });
+    if (m_closeAnimation != nullptr && m_closeAnimation->currentValue()!=1.0) return;
+    //close();
+    emit closed();
+    if (m_closeAnimation != nullptr) {
+      event->ignore();
+      m_closeAnimation->start();
+    } else {
+      m_readyToClose = true;
     }
-    return;
-  }
-  DialogWindow::closeEvent(event);
+    if (m_overlay) {
+      m_overlay->deleteLater();
+      m_overlay = nullptr;
+    }
+  } else {}
 }
 void Dialog::hideEvent(QHideEvent* event) {
   if (!allowClosing()) {
@@ -509,21 +514,20 @@ void Dialog::hideEvent(QHideEvent* event) {
     return;
   }
   if (!m_readyToClose) {
-    event->ignore();
-    if (!m_closeAnimationPending) {
-      emit closed();
-      if (m_overlay) {
-        m_overlay->deleteLater();
-        m_overlay = nullptr;
-      }
-      beginCloseAnimation([this]() {
-        m_readyToClose = true;
-        QDialog::close();
-      });
+    if (m_closeAnimation != nullptr && m_closeAnimation->currentValue()!=1.0) return;
+    //close();
+    emit closed();
+    if (m_closeAnimation != nullptr) {
+      event->ignore();
+      m_closeAnimation->start();
+    } else {
+      m_readyToClose = true;
     }
-    return;
-  }
-  DialogWindow::hideEvent(event);
+    if (m_overlay) {
+      m_overlay->deleteLater();
+      m_overlay = nullptr;
+    }
+  } else {}
 }
 void Dialog::paintEvent(QPaintEvent* /*event*/) {
   static const int titleBarHeight = TITLE_BAR_HEIGHT;
@@ -557,14 +561,29 @@ void Dialog::paintEvent(QPaintEvent* /*event*/) {
 }
 
 void Dialog::showEvent(QShowEvent* event) {
-  DialogWindow::showEvent(event);
-  if (!m_noBlock && parentWidget()) {
-    move(parentWidget()->rect().center() - rect().center());
-  }
-  animateAppearance();
+  QDialog::showEvent(event);
+  if (!m_noBlock) centerOnParentOrScreen();
   m_openSfx.play();
 }
 
+void Dialog::centerOnParentOrScreen() {
+  QWidget* parent = parentWidget();
+  if (parent && parent->isVisible() && !parent->isMinimized()) {
+    const QRect parentRect(parent->mapToGlobal(QPoint(0, 0)), parent->size());
+    move(QStyle::alignedRect(layoutDirection(), Qt::AlignCenter, size(),
+                             parentRect).topLeft());
+    return;
+  }
+
+  QScreen* screen = parent ? parent->screen() : nullptr;
+  if (!screen) {
+    screen = QGuiApplication::primaryScreen();
+  }
+  if (screen) {
+    move(QStyle::alignedRect(layoutDirection(), Qt::AlignCenter, size(),
+                             screen->availableGeometry()).topLeft());
+  }
+}
 
 void Dialog::close() {
   
@@ -573,40 +592,15 @@ void Dialog::close() {
 
 void Dialog::accept() {
   if (allowClosing()) {
-    beginCloseAnimation([this]() {
-      m_readyToClose = true;
-      QDialog::accept();
-      emit closed();
-    });
+    QDialog::accept();
+    emit closed();
   }
 }
 
 void Dialog::reject() {
   if (allowClosing()) {
-    beginCloseAnimation([this]() {
-      m_readyToClose = true;
-      QDialog::reject();
-      emit closed();
-    });
-  }
-}
-
-void Dialog::beginCloseAnimation(std::function<void()> completion) {
-  if (m_closeAnimationPending) return;
-  m_closeAnimationPending = true;
-
-  auto animateWindowClose = [this, completion = std::move(completion)]() mutable {
-    animateDisappearance([this, completion = std::move(completion)]() mutable {
-      m_closeAnimationPending = false;
-      completion();
-    });
-  };
-
-  if (m_closeAnimation) {
-    m_closeAnimationCompletion = std::move(animateWindowClose);
-    m_closeAnimation->start();
-  } else {
-    animateWindowClose();
+    QDialog::reject();
+    emit closed();
   }
 }
 

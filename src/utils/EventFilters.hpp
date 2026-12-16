@@ -37,4 +37,20 @@ private:
     bool m_mousePressed = false;
 };
 
+class SignalEventFilter : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+
+signals:
+    void eventFiltered(QObject *watched, QEvent *event, bool *handled);
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        bool handled = false;
+        emit eventFiltered(watched, event, &handled);
+        return handled;
+    }
+};
+
 #endif
