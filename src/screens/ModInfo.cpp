@@ -655,15 +655,8 @@ void ModInfoScreen::updatePlaytimeLabel() {
 }
 
 void ModInfoScreen::onOpenModDirClicked() {
-  /*
   if (m_mod.has_value()) {
-    SessionManager::mount(m_mod.value());
-    auto path = SessionManager::mountPathOf(m_mod->id);
-    // open the directory
-    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-  }*/ 
-  if (m_mod.has_value()) {
-    QDesktopServices::openUrl(QString::fromStdString(m_mod->modPath));
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(m_mod->modPath)));
   }
 }
 
