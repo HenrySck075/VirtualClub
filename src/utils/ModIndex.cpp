@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <QStandardPaths>
 #include <qsettings.h>
 #include <stdexcept>
@@ -13,6 +14,7 @@
 #include "utils/ProfileSingleApp.hpp"
 #include "utils/utils.hpp"
 #include <QDebug>
+#include "utils/ExecutableIcon.hpp"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "../third_party/stb/stb_image.h"
@@ -100,7 +102,7 @@ ModsIndex::~ModsIndex() {
   
 }
 
-void writeIcons(std::string id, unsigned char* buffer, int len) {
+void writeIcons(std::string id, const unsigned char* buffer, int len) {
   qDebug() << "ModsIndex: decoding icon for mod" << QString::fromStdString(id)
            << "size" << len;
   int x,y,comp;
@@ -305,18 +307,35 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path) {
   std::string id = generate_uuid_v4();
   
 
-  auto iconContentPy = readGameFile(icon);
-  if (iconContentPy.is_none()) {
-    qWarning() << "ModsIndex::installMod: icon content is null for mod" << QString::fromStdString(name);
-  } else {
-    // turn a python bytes to char*
-    std::string_view sv = iconContentPy.cast<py::bytes>(); // ?
-    const unsigned char* ptr = reinterpret_cast<const unsigned char*>(sv.data());
+  bool iconWritten = false;
+  const auto executableIcon = ExecutableIcon::extractWindowsExecutableIcon(
+    path / (buildId + ".exe"));
+  if (!executableIcon.isEmpty() &&
+      executableIcon.size() <= std::numeric_limits<int>::max()) {
     try {
-      writeIcons(id, const_cast<unsigned char*>(ptr), sv.size());
+      writeIcons(id, reinterpret_cast<const unsigned char*>(executableIcon.constData()),
+                 static_cast<int>(executableIcon.size()));
+      iconWritten = true;
     } catch (const std::exception& error) {
-      qWarning() << "ModsIndex::installMod: could not write icon for mod"
+      qWarning() << "ModsIndex::installMod: could not write executable icon for mod"
                  << QString::fromStdString(name) << ":" << error.what();
+    }
+  }
+
+  if (!iconWritten) {
+    auto iconContentPy = readGameFile(icon);
+    if (iconContentPy.is_none()) {
+      qWarning() << "ModsIndex::installMod: icon content is null for mod" << QString::fromStdString(name);
+    } else {
+      // turn a python bytes to char*
+      std::string_view sv = iconContentPy.cast<py::bytes>(); // ?
+      const unsigned char* ptr = reinterpret_cast<const unsigned char*>(sv.data());
+      try {
+        writeIcons(id, ptr, static_cast<int>(sv.size()));
+      } catch (const std::exception& error) {
+        qWarning() << "ModsIndex::installMod: could not write icon for mod"
+                   << QString::fromStdString(name) << ":" << error.what();
+      }
     }
   }
 

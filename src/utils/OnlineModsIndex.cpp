@@ -246,6 +246,15 @@ QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
   return fetchJsonAsync(networkManager(), QUrl("https://dokimods.me/api/mods?perPage=500")).then([this](nlohmann::json resp) {
     assert(resp.is_object());
 
+    auto statusMap = [](const std::string& statusStr) {
+      if (statusStr == "full_rel") return ModStatus::Full;
+      if (statusStr == "demo_dis") return ModStatus::Discontinued;
+      if (statusStr == "demo_rel") return ModStatus::Demo;
+      if (statusStr == "in_dev") return ModStatus::InDev;
+      if (statusStr == "reg_up") return ModStatus::Active;
+      return ModStatus::undefined;
+    };
+
     auto& mlj = resp["data"];
     assert(mlj.is_array());
   
@@ -285,6 +294,10 @@ QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
         .description = item["description"],
         .author = authors,
         .version = "",
+        .status = statusMap(
+          item["status"].is_string() ? item["status"].get<std::string>() : ""
+        ),
+
         .imageUrl = baseImageUrl
                     +item["thumbnail"].get<std::string>(),
         .screenshotImageUrls = screenshots,
@@ -306,6 +319,15 @@ QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
 QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
   return fetchJsonAsync(networkManager(), QUrl("https://virtualclub.pages.dev/mods.json")).then([this](nlohmann::json resp) {
     assert(resp.is_array());
+
+    auto statusMap = [](const std::string& statusStr) {
+      if (statusStr == "demo") return ModStatus::Demo;
+      if (statusStr == "full") return ModStatus::Full;
+      if (statusStr == "discontinued") return ModStatus::Discontinued;
+      if (statusStr == "indev") return ModStatus::InDev;
+      if (statusStr == "active") return ModStatus::Active;
+      return ModStatus::undefined;
+    };
 
     std::vector<OnlineMod> list;
     list.reserve(resp.size());
@@ -343,6 +365,10 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
         .description = item["description"],
         .author = item["developer"],
         .version = "",
+        .status = statusMap(
+          item["status"].is_string() ? item["status"].get<std::string>() : ""
+        ),
+
         .imageUrl = imageUrl,
         .screenshotImageUrls = screenshotUrls,
 

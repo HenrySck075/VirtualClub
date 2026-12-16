@@ -19,6 +19,8 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "../ui/GradientBackground.hpp"
 #include "../ui/MESWidgets.hpp"
@@ -28,6 +30,7 @@
 #include "ui/Router.hpp"
 #include "utils/LucideIcons.hpp"
 #include "utils/AutoUpdater.hpp"
+#include "utils/ModIndex.hpp"
 
 namespace LauncherStorageUtils {
   Q_NAMESPACE;
@@ -204,6 +207,23 @@ std::optional<QString> removeStorageEntry(
   return std::nullopt;
 }
 
+std::optional<QString> relativePathWithin(
+    const QString& path, const QString& root) {
+  const QString absoluteRoot =
+      QDir::cleanPath(QFileInfo(root).absoluteFilePath());
+  const QString absolutePath =
+      QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+  const QString relativePath =
+      QDir::fromNativeSeparators(QDir(absoluteRoot).relativeFilePath(absolutePath));
+  if (relativePath == ".")
+    return relativePath;
+  if (relativePath == ".." || relativePath.startsWith("../") ||
+      QFileInfo(relativePath).isAbsolute()) {
+    return std::nullopt;
+  }
+  return relativePath;
+}
+
 std::optional<QString> moveStorageContents(
     const QString& sourcePath,
     const QString& destinationPath,
@@ -234,6 +254,21 @@ std::optional<QString> moveStorageContents(
   }
   if (sourceCanonicalPath.startsWith(destinationCanonicalPath + QDir::separator())) {
     return tr("The source directory is inside the destination directory.");
+  }
+
+  std::vector<std::pair<ModsIndex::Mod, QString>> modsToUpdate;
+  for (const auto& mod : ModsIndex::get()->getMods()) {
+    const QString modPath = QString::fromStdString(mod.modPath);
+    auto relativePath = relativePathWithin(modPath, sourcePath);
+    if (!relativePath) {
+      const QString canonicalModPath = QFileInfo(modPath).canonicalFilePath();
+      if (!canonicalModPath.isEmpty()) {
+        relativePath = relativePathWithin(canonicalModPath, sourceCanonicalPath);
+      }
+    }
+    if (relativePath) {
+      modsToUpdate.emplace_back(mod, *relativePath);
+    }
   }
 
   const auto entries = source.entryInfoList(
@@ -299,6 +334,20 @@ std::optional<QString> moveStorageContents(
       return error;
     }
   }
+
+  try {
+    for (auto& [mod, relativePath] : modsToUpdate) {
+      mod.modPath =
+          QDir::cleanPath(QDir(destinationPath).filePath(relativePath))
+              .toStdString();
+      ModsIndex::get()->updateMod(mod);
+    }
+  } catch (const std::exception& error) {
+    return tr("Launcher data was moved, but a registered mod path could not "
+              "be updated: %1")
+        .arg(QString::fromUtf8(error.what()));
+  }
+
   progress.setValue(1000);
   return std::nullopt;
 }
@@ -395,9 +444,9 @@ GlobalSettingsScreen::GlobalSettingsScreen(Router *router, QWidget *parent) : QW
           progress.close();
           if (error) {
             Dialog::showActionDialog(
-                getMainWindow(), tr("Storage path not changed"),
-                tr("Could not move all launcher data to the selected "
-                   "directory."),
+                getMainWindow(), tr("Storage move incomplete"),
+                tr("Could not complete the storage move and update every "
+                   "registered mod path."),
                 *error,
                 Dialog::DialogType::Confirm, true);
             return;

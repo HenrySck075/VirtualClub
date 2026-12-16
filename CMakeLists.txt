@@ -186,6 +186,22 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/s
 
 include(FetchContent)
 
+set(PEPARSE_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(PEPARSE_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+if(NOT (CMAKE_CROSSCOMPILING AND MINGW))
+  FetchContent_Declare(
+    pe-parse
+    GIT_REPOSITORY https://github.com/trailofbits/pe-parse.git
+    GIT_TAG        166ced0e1417892b2b6381b69aeee6363941af69
+    SOURCE_SUBDIR  pe-parser-library
+  )
+  set(BUILD_SHARED_LIBS OFF)
+  FetchContent_MakeAvailable(pe-parse)
+  unset(BUILD_SHARED_LIBS)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE MVC_PE_PARSE_AVAILABLE)
+  target_link_libraries(${PROJECT_NAME} PRIVATE pe-parse::pe-parse)
+endif()
+
 if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     FetchContent_Declare(
       cpptrace
@@ -253,6 +269,7 @@ target_link_libraries(
   LibArchive::LibArchive
 )
 if(WIN32)
+  target_link_libraries(${PROJECT_NAME} PRIVATE Shell32)
   if(MINGW)
     target_link_libraries(${PROJECT_NAME} PRIVATE advapi32)
   else()

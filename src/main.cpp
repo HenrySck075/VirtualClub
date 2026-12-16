@@ -13,10 +13,13 @@
 #include <QCommandLineOption>
 #include <QImageReader>
 #include <QSet>
+#include <QScrollArea>
+#include <QTimer>
 #include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -50,6 +53,175 @@
 namespace py = pybind11;
 
 namespace fs = std::filesystem;
+
+namespace {
+
+using MissingModGroups = std::map<QString, std::vector<ModsIndex::Mod>>;
+
+MissingModGroups findMissingModDirectories() {
+  MissingModGroups groups;
+  for (const auto& mod : ModsIndex::get()->getMods()) {
+    const fs::path path(mod.modPath);
+    std::error_code error;
+    const bool isDirectory =
+        !mod.modPath.empty() && fs::is_directory(path, error);
+    if (error.value() != ENOENT) {
+      qWarning() << "Could not check mod directory for"
+                 << QString::fromStdString(mod.name) << ":"
+                 << QString::fromStdString(error.message());
+      continue;
+    }
+    if (error.value() == ENOENT && !isDirectory) {
+      const QString key =
+          mod.modPath.empty()
+              ? QString()
+              : QString::fromStdString(path.lexically_normal().string());
+      groups[key].push_back(mod);
+    }
+  }
+  return groups;
+}
+
+class MissingModDirectoriesDialogContent : public DialogContent {
+  Q_OBJECT
+
+  QVBoxLayout* m_groupsLayout = nullptr;
+  int m_pendingGroups = 0;
+
+  void resolveGroup(QWidget* row) {
+    m_groupsLayout->removeWidget(row);
+    row->deleteLater();
+    if (--m_pendingGroups == 0) {
+      closeDialog();
+    }
+  }
+
+public:
+  explicit MissingModDirectoriesDialogContent(
+      const MissingModGroups& groups, QWidget* parent = nullptr)
+      : DialogContent(parent), m_pendingGroups(static_cast<int>(groups.size())) {
+    setWindowTitle(tr("Missing mod folders"));
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(24, 18, 24, 18);
+    layout->setSpacing(12);
+
+    auto* description = new QLabel(
+        tr("Some registered mods point to folders that could not be found. "
+           "Choose the folder if you moved it, or remove the registration if "
+           "you did not move the mod."), this);
+    description->setWordWrap(true);
+    layout->addWidget(description);
+
+    auto* scrollArea = new QScrollArea(this);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    auto* groupsWidget = new QWidget(scrollArea);
+    m_groupsLayout = new QVBoxLayout(groupsWidget);
+    m_groupsLayout->setContentsMargins(2, 2, 2, 2);
+    m_groupsLayout->setSpacing(10);
+
+    for (const auto& [missingPath, mods] : groups) {
+      auto* row = new QWidget(groupsWidget);
+      row->setObjectName("missingModGroup");
+      auto* rowLayout = new QVBoxLayout(row);
+      rowLayout->setContentsMargins(12, 10, 12, 10);
+      rowLayout->setSpacing(8);
+
+      auto* pathLabel = new QLabel(
+          missingPath.isEmpty() ? tr("(no folder path)") : missingPath, row);
+      pathLabel->setWordWrap(true);
+      pathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+      pathLabel->setStyleSheet("font-weight: bold;");
+      rowLayout->addWidget(pathLabel);
+
+      auto* modListLayout = new QVBoxLayout();
+      modListLayout->setSpacing(4);
+      for (const auto& mod : mods) {
+        auto* modRow = new QWidget(row);
+        auto* modRowLayout = new QHBoxLayout(modRow);
+        modRowLayout->setContentsMargins(0, 0, 0, 0);
+        auto* icon = new QLabel(modRow);
+        icon->setFixedSize(36, 36);
+        const QPixmap pixmap(QString::fromStdString(mod.getIconPath()));
+        icon->setPixmap(pixmap.scaled(36, 36, Qt::KeepAspectRatio,
+                                      Qt::SmoothTransformation));
+        modRowLayout->addWidget(icon);
+        auto* name = new QLabel(QString::fromStdString(mod.name), modRow);
+        name->setToolTip(QString::fromStdString(mod.id));
+        modRowLayout->addWidget(name, 1);
+        modListLayout->addWidget(modRow);
+      }
+      rowLayout->addLayout(modListLayout);
+
+      auto* actionsLayout = new QHBoxLayout();
+      actionsLayout->addStretch();
+      auto* chooseButton = new Button(tr("Choose new folder"), row);
+      auto* removeButton = new Button(tr("Remove mod(s)"), row);
+      actionsLayout->addWidget(chooseButton);
+      actionsLayout->addWidget(removeButton);
+      rowLayout->addLayout(actionsLayout);
+
+      connect(chooseButton, &QPushButton::clicked, this,
+              [this, missingPath, mods, row]() {
+                const QString selectedPath = QFileDialog::getExistingDirectory(
+                    dialog(), tr("Select the moved mod folder"), missingPath);
+                if (selectedPath.isEmpty())
+                  return;
+
+                try {
+                  for (auto mod : mods) {
+                    mod.modPath = selectedPath.toStdString();
+                    ModsIndex::get()->updateMod(mod);
+                  }
+                } catch (const std::exception& error) {
+                  Dialog::showActionDialog(
+                      dialog(), tr("Could not update mod folder"),
+                      tr("Failed to update the registered mod folder: %1")
+                          .arg(error.what()),
+                      QString(), Dialog::Confirm);
+                  return;
+                }
+                resolveGroup(row);
+              });
+      connect(removeButton, &QPushButton::clicked, this,
+              [this, mods, row]() {
+                Dialog::showActionDialog(
+                    dialog(), tr("Remove registered mods?"),
+                    tr("Remove these %1 mod(s) from this profile? Their "
+                       "missing folder will not be restored.")
+                        .arg(mods.size()),
+                    QString(), Dialog::YesNo, true)
+                    .then(dialog(), [this, mods, row](bool confirmed) {
+                      if (!confirmed)
+                        return;
+                      try {
+                        for (auto mod : mods)
+                          ModsIndex::get()->removeMod(mod);
+                      } catch (const std::exception& error) {
+                        Dialog::showActionDialog(
+                            dialog(), tr("Could not remove mods"),
+                            tr("Failed to remove a registered mod: %1")
+                                .arg(error.what()),
+                            QString(), Dialog::Confirm);
+                        return;
+                      }
+                      resolveGroup(row);
+                    });
+              });
+
+      row->setStyleSheet(
+          "QWidget#missingModGroup { border: 1px solid rgba(255, 255, 255, 70); "
+          "border-radius: 6px; }");
+      m_groupsLayout->addWidget(row);
+    }
+    m_groupsLayout->addStretch();
+    scrollArea->setWidget(groupsWidget);
+    layout->addWidget(scrollArea, 1);
+  }
+};
+
+} // namespace
 
 int main(int argc, char *argv[]) {
 
@@ -262,6 +434,18 @@ int main(int argc, char *argv[]) {
     window->setWindowIcon(QIcon(":/app-icon.png"));
     if (initialModId.isEmpty()) {
       window->show();
+
+      const auto missingModGroups = findMissingModDirectories();
+      if (!missingModGroups.empty()) {
+        QTimer::singleShot(0, window.get(), [missingModGroups]() {
+          if (auto* mainWindow = getMainWindow()) {
+            Dialog::showContentDialog(
+                mainWindow,
+                new MissingModDirectoriesDialogContent(missingModGroups),
+                Dialog::Options{.size = {640, 520}});
+          }
+        });
+      }
     }
 
     if (!initialModId.isEmpty()) {
@@ -349,3 +533,5 @@ int main(int argc, char *argv[]) {
 
   return exitcodemethink;
 }
+
+#include "main.moc"

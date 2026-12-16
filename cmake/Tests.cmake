@@ -53,6 +53,7 @@ if(BUILD_TESTING)
     src/utils/ProfileSettings.cpp
     src/utils/ProfileSingleApp.cpp
     src/utils/RenpyArchive.cpp
+    src/utils/ExecutableIcon.cpp
     src/vfs/VFSPathResolver.cpp
     src/vfs/vfs_core.cpp
   )
@@ -80,6 +81,8 @@ endif()
     Qt6::Test Qt6::Widgets Qt6::Network Qt6::Svg Qt6::Multimedia
     pybind11::embed yaml-cpp::yaml-cpp LibArchive::LibArchive
     nlohmann_json::nlohmann_json
+    # you forgot to include it here pal
+    pe-parse::pe-parse
   )
   if(WIN32)
     if(MINGW)

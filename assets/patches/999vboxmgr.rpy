@@ -5,7 +5,8 @@ init -2027 python early:
     launcher_env_vars = ["MVC_MOD_ID", "MVC_APPDATA_PATH"]
     if not all(var in os.environ for var in launcher_env_vars):
         raise RuntimeError("Missing required environment variables for launcher integration. "
-                           "Please remove 999vboxmgr.rpy (or .rpyc) and accompanying files if not using the launcher.")
+                           "Please remove 999vboxmgr.rpy (or .rpyc) and accompanying files"
+                           "if not using the launcher.")
 
 init -2026 python early:
     def setDeveloperMode():

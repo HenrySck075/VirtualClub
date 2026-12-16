@@ -1,4 +1,4 @@
-init python:
+init python in _vclubmgr:
     import os
     import time
 
@@ -18,10 +18,10 @@ init python:
                 return
             self.loaded = True
 
-            if not config.savedir:
+            if not renpy.config.savedir:
                 return
 
-            filepath = os.path.join(config.savedir, ".mvc_playtime")
+            filepath = os.path.join(renpy.config.savedir, ".mvc_playtime")
             if os.path.exists(filepath):
                 try:
                     with open(filepath, "r") as f:
@@ -57,7 +57,7 @@ init python:
         def update(self):
             """Main updates loop executed periodically by Ren'Py."""
             
-            if not config.savedir:
+            if not renpy.config.savedir:
                 return
 
             self.load()
@@ -91,16 +91,16 @@ init python:
 
         def save(self):
             """Writes current playtime values to .mvc_playtime."""
-            if not config.savedir:
+            if not renpy.config.savedir:
                 return
 
-            filepath = os.path.join(config.savedir, ".mvc_playtime")
+            filepath = os.path.join(renpy.config.savedir, ".mvc_playtime")
             try:
                 try:
-                    os.makedirs(config.savedir, exist_ok=True)
+                    os.makedirs(renpy.config.savedir, exist_ok=True)
                 except TypeError:
                     try: # python 2 does not have exist_ok. im too lazy to import the PY2 constant okay?
-                        os.makedirs(config.savedir)
+                        os.makedirs(renpy.config.savedir)
                     except: pass
                 except: pass
                 
@@ -113,5 +113,5 @@ init python:
     playtime_tracker = PlaytimeTracker()
 
     # Hook into Ren'Py callbacks
-    config.periodic_callbacks.append(playtime_tracker.update)
-    config.start_interact_callbacks.append(playtime_tracker.on_interact)
+    renpy.config.periodic_callbacks.append(playtime_tracker.update)
+    renpy.config.start_interact_callbacks.append(playtime_tracker.on_interact)

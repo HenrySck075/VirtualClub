@@ -6,11 +6,20 @@
 #include <QString>
 #include <forward_list>
 
+enum class ModStatus{
+  undefined,
+  Full,
+  Demo,
+  InDev, // Demo Release with known active development status
+  Discontinued,
+  Active // the after story mods
+};
 struct OnlineMod {
   std::string name;
   std::string description;
   std::string author;
   std::string version;
+  ModStatus status;
 
   std::string imageUrl;
   std::vector<std::string> screenshotImageUrls;
