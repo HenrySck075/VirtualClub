@@ -283,15 +283,15 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           VERSION=$(grep -E 'project\(.*VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-          INSTALLER="VirtualClub-setup-${PLATFORM}-x64"
-          if [ "$PLATFORM" = "windows" ]; then
+          INSTALLER="VirtualClub-setup-${{ matrix.platform }}-x64"
+          if [ "${{ matrix.platform }}" = "windows" ]; then
             INSTALLER="${INSTALLER}.exe"
           else
             INSTALLER="${INSTALLER}.run"
           fi
           python .github/scripts/create_ifw_installer.py \
             --version "$VERSION" \
-            --platform "$PLATFORM" \
+            --platform "${{ matrix.platform }}" \
             --dist-dir dist \
             --binarycreator "$IFW_BINARYCREATOR" \
             --output "$INSTALLER"
