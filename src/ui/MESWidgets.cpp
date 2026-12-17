@@ -265,6 +265,123 @@ QSize Button::sizeHint() const {
 
     return QSize(finalWidth, finalHeight);
 }
+
+ChipButton::ChipButton(const QString& text, QWidget* parent)
+  : QPushButton(text, parent) {
+  setCheckable(true);
+  setFont(QFont("Quicksand", 11, QFont::Bold));
+  setCursor(Qt::PointingHandCursor);
+  setAttribute(Qt::WA_Hover, true);
+  setIconSize(QSize(16, 16));
+  setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+  setFixedHeight(32);
+  connect(this, &QPushButton::toggled, this, [this] {
+    updateGeometry();
+    update();
+  });
+}
+
+ChipButton::ChipButton(const QString& text, const LucideIcon& offIcon, const LucideIcon& onIcon,
+                       QWidget* parent)
+  : ChipButton(text, parent) {
+  setOffIcon(offIcon);
+  setOnIcon(onIcon);
+}
+
+void ChipButton::setOffIcon(std::optional<LucideIcon> icon) {
+  m_offLucideIcon = std::move(icon);
+  updateGeometry();
+  update();
+}
+
+void ChipButton::setOnIcon(std::optional<LucideIcon> icon) {
+  m_onLucideIcon = std::move(icon);
+  updateGeometry();
+  update();
+}
+
+void ChipButton::enterEvent(QEnterEvent* event) {
+  QPushButton::enterEvent(event);
+  update();
+}
+
+void ChipButton::leaveEvent(QEvent* event) {
+  QPushButton::leaveEvent(event);
+  update();
+}
+
+void ChipButton::paintEvent(QPaintEvent* event) {
+  Q_UNUSED(event);
+  QPainter painter(this);
+  painter.setRenderHint(QPainter::Antialiasing);
+
+  const bool hovered = isEnabled() && underMouse();
+  const bool checked = isChecked();
+  const QRectF bounds = rect().adjusted(1, 1, -1, -1);
+  QPainterPath path;
+  path.addRoundedRect(bounds, bounds.height() / 2, bounds.height() / 2);
+
+  if (isEnabled() && (checked || hovered)) {
+    QLinearGradient gradient(bounds.topLeft(), bounds.topRight());
+    if (hovered) {
+      gradient.setColorAt(0, c_secondaryLightColor);
+      gradient.setColorAt(1, c_primaryLightColor);
+    } else {
+      gradient.setColorAt(0, c_secondaryColor);
+      gradient.setColorAt(1, c_primaryColor);
+    }
+    painter.fillPath(path, gradient);
+  } else if (!isEnabled() && checked) {
+    painter.fillPath(path, c_disabledColor.lighter(175));
+  }
+
+  if (!checked) {
+    painter.setPen(QPen(isEnabled() ? c_primaryColor : c_disabledColor, 1.5));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(path);
+  }
+
+  const QColor contentColor = !isEnabled()
+      ? c_disabledColor
+      : (checked && !hovered ? Qt::white : c_primaryColor);
+  painter.setPen(contentColor);
+  painter.setFont(font());
+
+  const auto& currentLucideIcon = checked ? m_onLucideIcon : m_offLucideIcon;
+  const int iconWidth = currentLucideIcon ? iconSize().width() : 0;
+  const int spacing = iconWidth > 0 && !text().isEmpty() ? 6 : 0;
+  const QFontMetrics metrics(font());
+  const int textWidth = text().isEmpty() ? 0 : metrics.horizontalAdvance(text());
+  const int contentWidth = iconWidth + spacing + textWidth;
+  const int startX = (width() - contentWidth) / 2;
+  const int centerY = height() / 2;
+
+  if (iconWidth > 0) {
+    const QRect iconRect(startX, centerY - iconSize().height() / 2,
+                         iconSize().width(), iconSize().height());
+    const QPixmap pixmap = currentLucideIcon->pixmap(iconSize(), contentColor);
+    painter.drawPixmap(iconRect, pixmap);
+  }
+
+  if (!text().isEmpty()) {
+    const QRect textRect(startX + iconWidth + spacing,
+                         centerY - metrics.height() / 2,
+                         textWidth, metrics.height());
+    painter.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, text());
+  }
+}
+
+QSize ChipButton::sizeHint() const {
+  const QFontMetrics metrics(font());
+  const int iconWidth = (isChecked() ? m_onLucideIcon : m_offLucideIcon)
+      ? iconSize().width()
+      : 0;
+  const int spacing = iconWidth > 0 && !text().isEmpty() ? 6 : 0;
+  const int contentWidth = iconWidth + spacing + metrics.horizontalAdvance(text());
+  const int contentHeight = qMax(iconSize().height(), metrics.height());
+  return QSize(qMax(contentWidth + 24, 32), qMax(contentHeight + 12, 32));
+}
+
 // ==========================================
 // OverlayWidget Implementation (Backdrop Tint)
 // ==========================================

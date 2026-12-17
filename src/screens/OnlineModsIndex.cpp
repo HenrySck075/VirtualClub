@@ -9,6 +9,8 @@
 #include <QPainterPath>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QWidgetAction>
 #include "ui/ElidedLabel.hpp"
 #include "ui/GradientBackground.hpp"
 #include "ui/IconButton.hpp"
@@ -36,6 +38,7 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QTimer>
 #include <QUrlQuery>
+#include <array>
 #include <utility>
 #include "utils/FileDownloader.hpp"
 extern "C" {
@@ -174,6 +177,104 @@ public:
   }
 };
 
+class IndexFilterWidget : public QWidget {
+  Q_OBJECT
+public:
+  explicit IndexFilterWidget(QWidget* parent = nullptr) : QWidget(parent) {
+    static const std::array<std::pair<ListSorting, const char*>, 5> sorts {{
+      {ListSorting::Newest, QT_TR_NOOP("Newest")},
+      {ListSorting::Oldest, QT_TR_NOOP("Oldest")},
+      {ListSorting::TitleAZ, QT_TR_NOOP("Title A-Z")},
+      {ListSorting::TitleZA, QT_TR_NOOP("Title Z-A")},
+      {ListSorting::Author, QT_TR_NOOP("Author")},
+    }};
+    static const std::array<std::pair<ModStatus, const char*>, 6> statuses {{
+      {ModStatus::Unspecified, QT_TR_NOOP("Unspecified")},
+      {ModStatus::Full, QT_TR_NOOP("Full Release")},
+      {ModStatus::Demo, QT_TR_NOOP("Demo Release")},
+      {ModStatus::InDev, QT_TR_NOOP("In Development")},
+      {ModStatus::Discontinued, QT_TR_NOOP("Discontinued")},
+      {ModStatus::Active, QT_TR_NOOP("Active Development")},
+    }};
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(2);
+    setFixedWidth(280);
+    setupGradientWidget(this);
+
+    auto* sortingLayout = new QHBoxLayout();
+    auto* sortByLabel = new QLabel(this);
+    m_sortSelector = new QComboBox(this);
+    for (const auto& [sorting, name] : sorts) {
+      Q_UNUSED(sorting);
+      m_sortSelector->addItem(tr(name));
+    }
+    sortingLayout->addWidget(sortByLabel);
+    sortingLayout->addWidget(m_sortSelector, 1);
+    layout->addLayout(sortingLayout);
+    layout->addSpacing(6);
+
+    auto* statusLabel = new QLabel(this);
+    layout->addWidget(statusLabel);
+    auto* statusesLayout = new FlowLayout();
+    statusesLayout->setSpacing(6);
+    for (const auto& [status, name] : statuses) {
+      Q_UNUSED(status);
+      auto* chip = new ChipButton(tr(name), this);
+      statusesLayout->addWidget(chip);
+      m_statusChips.emplace_back(status, chip);
+      connect(chip, &QPushButton::toggled, this, [this] {
+        updateFilterState(true);
+      });
+    }
+    layout->addLayout(statusesLayout);
+
+    addRetranslateCallback(this, [this, sortByLabel, statusLabel] {
+      sortByLabel->setText(tr("Sort by"));
+      for (size_t i = 0; i < sorts.size(); ++i) {
+        m_sortSelector->setItemText(static_cast<int>(i), tr(sorts[i].second));
+      }
+      statusLabel->setText(tr("Status"));
+      for (size_t i = 0; i < statuses.size(); ++i) {
+        m_statusChips[i].second->setText(tr(statuses[i].second));
+      }
+    });
+
+    connect(m_sortSelector, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int index) {
+      if (index >= 0 && index < static_cast<int>(sorts.size())) {
+        updateFilterState();
+        emit sortingChanged(sorts[index].first);
+      }
+    });
+  }
+
+  QComboBox* sortSelector() const { return m_sortSelector; }
+
+signals:
+  void sortingChanged(ListSorting sorting);
+  void filterStateChanged(bool active);
+  void statusesChanged(ModStatus statuses);
+
+private:
+  void updateFilterState(bool statusesChanged = false) {
+    bool active = m_sortSelector->currentIndex() != 0;
+    ModStatus selectedStatuses = ModStatus::None;
+    for (const auto& [status, chip] : m_statusChips) {
+      if (!chip->isChecked()) continue;
+      active = true;
+      selectedStatuses |= status;
+    }
+    if (statusesChanged) emit this->statusesChanged(selectedStatuses);
+    emit filterStateChanged(active);
+  }
+
+  QComboBox* m_sortSelector = nullptr;
+  std::vector<std::pair<ModStatus, ChipButton*>> m_statusChips;
+};
+
+
 
 OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : QWidget(parent) {
   m_router = router;
@@ -220,7 +321,7 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
     searchBar->setPlaceholderText(tr("Search mods"));
   });
   searchBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-  connect(searchBar, &QLineEdit::textEdited, this, [this](const QString& text){
+  connect(searchBar, &QLineEdit::textChanged, this, [this](const QString& text){
     m_searchQuery = text.toStdString();
     m_page = 0;
     queryIndex();
@@ -255,41 +356,35 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
 
   headerLayout->addWidget(indexSelector);
 
-  auto* sortByLabel = new QLabel();
-  addRetranslateCallback(this, [this, sortByLabel] {
-    sortByLabel->setText(tr("Sort by"));
-  });
-  headerLayout->addWidget(sortByLabel);
+  auto filterButton = new IconButton(LucideIcons::filter);
+  auto filterMenu = new QMenu();
 
-  auto* sortSelector = new QComboBox(header);
-  std::array<std::pair<ListSorting, std::string>, 5> sorts {{
-    {ListSorting::Newest, QT_TR_NOOP("Newest")},
-    {ListSorting::Oldest, QT_TR_NOOP("Oldest")},
-    {ListSorting::TitleAZ, QT_TR_NOOP("Title A-Z")},
-    {ListSorting::TitleZA, QT_TR_NOOP("Title Z-A")},
-    {ListSorting::Author, QT_TR_NOOP("Author")},
-  }};
+  {
+    auto* filterWidget = new IndexFilterWidget();
+    connect(filterWidget, &IndexFilterWidget::sortingChanged, this, [this](ListSorting sorting) {
+      m_sort = sorting;
+      m_page = 0;
+      queryIndex();
+    });
+    connect(filterWidget, &IndexFilterWidget::statusesChanged, this, [this](ModStatus statuses) {
+      m_statuses = statuses;
+      m_page = 0;
+      queryIndex();
+    });
+    connect(filterWidget, &IndexFilterWidget::filterStateChanged,
+            filterButton, &IconButton::setSelected);
+    connect(this, &OnlineModsIndexScreen::indexQuerying, filterWidget, [filterWidget](bool querying) {
+      filterWidget->sortSelector()->setEnabled(!querying);
+    });
 
-  for (const auto& [sort, name] : sorts) {
-    sortSelector->addItem(tr(name.c_str()));
+    auto filterWidgetAction = new QWidgetAction(filterMenu);
+    filterWidgetAction->setDefaultWidget(filterWidget);
+    filterMenu->addAction(filterWidgetAction);
   }
-  addRetranslateCallback(this, [sortSelector, sorts]{
-    int i = 0;
-    for (const auto& [sort, name] : sorts) {
-      sortSelector->setItemText(i, tr(name.c_str()));
-      i++;
-    }
-  });
 
-  connect(sortSelector, QOverload<int>::of(&QComboBox::currentIndexChanged), [this, sortSelector, sorts](int idx){
-    if (idx < 0 || idx >= sorts.size()) return;
-    auto sort = sorts[idx].first;
-    m_sort = sort;
-    queryIndex();
-  });
+  filterButton->setMenu(filterMenu);
 
-  headerLayout->addWidget(sortSelector);
-
+  headerLayout->addWidget(filterButton);
   
   m_container = new QStackedWidget(this);
   setupGradientWidget(m_container);
@@ -529,7 +624,7 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
   connect(this, &OnlineModsIndexScreen::indexQuerying, [=](bool querying) {
     refreshButton->setEnabled(!querying);
     indexSelector->setEnabled(!querying);
-    sortSelector->setEnabled(!querying);
+    //sortSelector->setEnabled(!querying);
 
     firstPageBtn->setEnabled(!querying);
     prevPageBtn->setEnabled(!querying);
@@ -548,6 +643,7 @@ void OnlineModsIndexScreen::queryIndex() {
     emit indexQuerying(true);
     m_currentIndex->getMods({
       .page = m_page, .perPage = m_perPage, .sorting = m_sort,
+      .statuses = m_statuses,
       .searchQuery = m_searchQuery
     }).then(this, [this](std::vector<OnlineMod> list){
       for (auto* item : m_whar) {
@@ -564,6 +660,7 @@ void OnlineModsIndexScreen::queryIndex() {
 
       const auto total = m_currentIndex->getTotalMods({
         .sorting = m_sort,
+        .statuses = m_statuses,
         .searchQuery = m_searchQuery
       });
 

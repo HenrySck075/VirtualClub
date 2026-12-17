@@ -55,6 +55,28 @@ private:
     std::optional<LucideIcon> m_lucideIcon;
 };
 
+class ChipButton : public QPushButton {
+    Q_OBJECT
+
+public:
+    explicit ChipButton(const QString& text, QWidget* parent = nullptr);
+    ChipButton(const QString& text, const LucideIcon& offIcon, const LucideIcon& onIcon,
+               QWidget* parent = nullptr);
+
+    void setOffIcon(std::optional<LucideIcon> icon);
+    void setOnIcon(std::optional<LucideIcon> icon);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void enterEvent(QEnterEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    QSize sizeHint() const override;
+
+private:
+    std::optional<LucideIcon> m_offLucideIcon;
+    std::optional<LucideIcon> m_onLucideIcon;
+};
+
 // Overlay widget for tinting the background when the dialog is open
 class OverlayWidget : public QWidget {
     Q_OBJECT

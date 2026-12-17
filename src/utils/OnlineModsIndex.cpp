@@ -65,81 +65,99 @@ int FullFetchIndex::getTotalMods(QueryConfig config) {
   }
 
   createSortedListIfAbsent(config.sorting);
-  return filterList(m_modsList[config.sorting], config.searchQuery).size();
+  return filterList(m_modsList[config.sorting], config).size();
 }
 std::vector<size_t> FullFetchIndex::filterList(
   const std::vector<size_t>& list,
-  const std::string& searchQuery
+  const QueryConfig& query
 ) const {
-  if (searchQuery.empty()) {
-    return list;
-  }
+  std::vector<size_t> searchQueryFiltered;
 
-  const auto tokens = QString::fromStdString(searchQuery)
-    .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-  if (tokens.empty()) {
-    return list;
-  }
+  do {
+    const std::string& searchQuery = query.searchQuery;
 
-  struct Match {
-    size_t index;
-    int titleMatches;
-  };
-  std::vector<Match> matches;
-  matches.reserve(list.size());
-
-  for (const auto& index : list) {
-    const auto& mod = m_baseModsList[index];
-    const auto title = QString::fromStdString(mod.name);
-    const auto author = QString::fromStdString(mod.author);
-    const auto description = QString::fromStdString(mod.description);
-    int titleMatches = 0;
-    bool matchesAllTokens = true;
-
-    for (const auto& token : tokens) {
-      const bool titleMatch = title.contains(token, Qt::CaseInsensitive);
-      const bool fieldMatch = titleMatch
-        || author.contains(token, Qt::CaseInsensitive)
-        || description.contains(token, Qt::CaseInsensitive);
-      if (!fieldMatch) {
-        matchesAllTokens = false;
-        break;
-      }
-      titleMatches += titleMatch;
+    if (searchQuery.empty()) {
+      searchQueryFiltered = list;
     }
 
-    if (matchesAllTokens) {
+    const auto tokens = QString::fromStdString(searchQuery)
+      .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+    if (tokens.empty()) {
+      searchQueryFiltered = list;
+    }
+
+    struct Match {
+      size_t index;
+      int titleMatches;
+    };
+    std::vector<Match> matches;
+    matches.reserve(list.size());
+
+    for (const auto& index : list) {
+      const auto& mod = m_baseModsList[index];
+      const auto title = QString::fromStdString(mod.name);
+      const auto author = QString::fromStdString(mod.author);
+      const auto description = QString::fromStdString(mod.description);
+
+      // 1. Filter by search query
+      int titleMatches = 0;
+      bool matchesAllTokens = true;
+
+      for (const auto& token : tokens) {
+        const bool titleMatch = title.contains(token, Qt::CaseInsensitive);
+        const bool fieldMatch = titleMatch
+          || author.contains(token, Qt::CaseInsensitive)
+          || description.contains(token, Qt::CaseInsensitive);
+        if (!fieldMatch) {
+          matchesAllTokens = false;
+          break;
+        }
+        titleMatches += titleMatch;
+      }
+
+      if (!matchesAllTokens) continue;
+
+      // 2. Filter by status
+      if (ModStatusCheck::any(query.statuses)) {
+        if (mod.status == ModStatus::None) {
+          if (!ModStatusCheck::hasFlag(query.statuses, ModStatus::Unspecified)) continue;
+        } else if (!ModStatusCheck::any(mod.status & query.statuses)) {
+          continue;
+        }
+      }
+
       matches.push_back({index, titleMatches});
     }
-  }
 
-  std::stable_sort(matches.begin(), matches.end(), [](const Match& a, const Match& b) {
-    return a.titleMatches > b.titleMatches;
-  });
+    std::stable_sort(matches.begin(), matches.end(), [](const Match& a, const Match& b) {
+      return a.titleMatches > b.titleMatches;
+    });
 
-  std::vector<size_t> filtered;
-  filtered.reserve(matches.size());
-  for (auto& match : matches) {
-    filtered.push_back(match.index);
-  }
-  return filtered;
+    std::vector<size_t> filtered;
+    filtered.reserve(matches.size());
+    for (auto& match : matches) {
+      filtered.push_back(match.index);
+    }
+
+    searchQueryFiltered = filtered;
+  } while (0);
+
+
+  return searchQueryFiltered;
 }
 std::vector<OnlineMod> FullFetchIndex::selectList(QueryConfig config) {
   auto sort = config.sorting;
 
-  auto list = filterList(m_modsList[sort], config.searchQuery);
-
-  int startIndex = config.page * config.perPage;
-  int endIndex = std::min(startIndex + config.perPage, static_cast<int>(list.size()));
-
-  if (startIndex >= static_cast<int>(list.size())) {
-    return {};
-  }
+  auto list = filterList(m_modsList[sort], config);
+  const int startIndex = config.page * config.perPage;
+  const int endIndex = std::min(startIndex + config.perPage, static_cast<int>(list.size()));
 
   std::vector<OnlineMod> result;
-  result.reserve(endIndex - startIndex);
-  for (int i = startIndex; i < endIndex; ++i) {
-    result.push_back(m_baseModsList[list[i]]);
+  if (startIndex < endIndex) {
+    result.reserve(endIndex - startIndex);
+    for (int i = startIndex; i < endIndex; ++i) {
+      result.push_back(m_baseModsList[list[i]]);
+    }
   }
 
   return result;
@@ -242,18 +260,18 @@ std::chrono::sys_days parseIso8601(std::string dt, std::string format = "%Y-%m-%
   return tp;
 }
 
+ModStatus DokiModsDotMeIndex::statusMap(const std::string& statusStr) const {
+  if (statusStr == "full_rel") return ModStatus::Full;
+  if (statusStr == "demo_dis") return ModStatus::Discontinued;
+  if (statusStr == "demo_rel") return ModStatus::Demo;
+  if (statusStr == "in_dev") return ModStatus::InDev;
+  if (statusStr == "reg_up") return ModStatus::Active;
+  return ModStatus::None;
+}
+
 QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
   return fetchJsonAsync(networkManager(), QUrl("https://dokimods.me/api/mods?perPage=500")).then([this](nlohmann::json resp) {
     assert(resp.is_object());
-
-    auto statusMap = [](const std::string& statusStr) {
-      if (statusStr == "full_rel") return ModStatus::Full;
-      if (statusStr == "demo_dis") return ModStatus::Discontinued;
-      if (statusStr == "demo_rel") return ModStatus::Demo;
-      if (statusStr == "in_dev") return ModStatus::InDev;
-      if (statusStr == "reg_up") return ModStatus::Active;
-      return ModStatus::undefined;
-    };
 
     auto& mlj = resp["data"];
     assert(mlj.is_array());
@@ -294,7 +312,7 @@ QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
         .description = item["description"],
         .author = authors,
         .version = "",
-        .status = statusMap(
+        .status = this->statusMap(
           item["status"].is_string() ? item["status"].get<std::string>() : ""
         ),
 
@@ -316,18 +334,18 @@ QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
 
 //////////////////////
 
+ModStatus DDMCIndex::statusMap(const std::string& statusStr) const {
+  if (statusStr == "demo") return ModStatus::Demo;
+  if (statusStr == "full") return ModStatus::Full;
+  if (statusStr == "discontinued") return ModStatus::Discontinued;
+  if (statusStr == "indev") return ModStatus::InDev;
+  if (statusStr == "active") return ModStatus::Active;
+  return ModStatus::None;
+}
+
 QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
   return fetchJsonAsync(networkManager(), QUrl("https://virtualclub.pages.dev/mods.json")).then([this](nlohmann::json resp) {
     assert(resp.is_array());
-
-    auto statusMap = [](const std::string& statusStr) {
-      if (statusStr == "demo") return ModStatus::Demo;
-      if (statusStr == "full") return ModStatus::Full;
-      if (statusStr == "discontinued") return ModStatus::Discontinued;
-      if (statusStr == "indev") return ModStatus::InDev;
-      if (statusStr == "active") return ModStatus::Active;
-      return ModStatus::undefined;
-    };
 
     std::vector<OnlineMod> list;
     list.reserve(resp.size());
@@ -365,7 +383,7 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
         .description = item["description"],
         .author = item["developer"],
         .version = "",
-        .status = statusMap(
+        .status = this->statusMap(
           item["status"].is_string() ? item["status"].get<std::string>() : ""
         ),
 

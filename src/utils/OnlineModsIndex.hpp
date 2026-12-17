@@ -6,14 +6,68 @@
 #include <QString>
 #include <forward_list>
 
-enum class ModStatus{
-  undefined,
-  Full,
-  Demo,
-  InDev, // Demo Release with known active development status
-  Discontinued,
-  Active // the after story mods
+
+/// This being like a flags enum is solely fot OnlineModIndex,
+/// no sane index would mark 2 states of mod statuses simulataneously
+enum class ModStatus : uint8_t {
+  None         = 0,
+  Full         = 1u << 0, // 1
+  Demo         = 1u << 1, // 2
+  InDev        = 1u << 2, // 4  (Demo release with known active development)
+  Discontinued = 1u << 3, // 8
+  Active       = 1u << 4, // 16 ({} After Story mods)
+  Unspecified  = 1u << 5, // Query filter for mods without a recognized status
 };
+
+constexpr ModStatus operator|(ModStatus lhs, ModStatus rhs) noexcept {
+  using U = std::underlying_type_t<ModStatus>;
+  return static_cast<ModStatus>(static_cast<U>(lhs) | static_cast<U>(rhs));
+}
+
+constexpr ModStatus operator&(ModStatus lhs, ModStatus rhs) noexcept {
+  using U = std::underlying_type_t<ModStatus>;
+  return static_cast<ModStatus>(static_cast<U>(lhs) & static_cast<U>(rhs));
+}
+
+constexpr ModStatus operator^(ModStatus lhs, ModStatus rhs) noexcept {
+  using U = std::underlying_type_t<ModStatus>;
+  return static_cast<ModStatus>(static_cast<U>(lhs) ^ static_cast<U>(rhs));
+}
+
+constexpr ModStatus operator~(ModStatus val) noexcept {
+  using U = std::underlying_type_t<ModStatus>;
+  return static_cast<ModStatus>(~static_cast<U>(val));
+}
+
+constexpr ModStatus& operator|=(ModStatus& lhs, ModStatus rhs) noexcept {
+  lhs = lhs | rhs;
+  return lhs;
+}
+
+constexpr ModStatus& operator&=(ModStatus& lhs, ModStatus rhs) noexcept {
+  lhs = lhs & rhs;
+  return lhs;
+}
+
+constexpr ModStatus& operator^=(ModStatus& lhs, ModStatus rhs) noexcept {
+  lhs = lhs ^ rhs;
+  return lhs;
+}
+
+namespace ModStatusCheck {
+  // Helper to check if a flag (or combination of flags) is set
+  constexpr bool hasFlag(ModStatus value, ModStatus flag) noexcept {
+    return (value & flag) == flag;
+  }
+
+  // Helper to check if any flags are set
+  constexpr bool any(ModStatus value) noexcept {
+    using U = std::underlying_type_t<ModStatus>;
+    return static_cast<U>(value) != 0;
+  }
+}
+
+
 struct OnlineMod {
   std::string name;
   std::string description;
@@ -51,12 +105,15 @@ public:
     int page = 0;
     int perPage = 18;
     ListSorting sorting = ListSorting::Newest;
+    ModStatus statuses = ModStatus::None;
 
     std::string searchQuery;
   };
   virtual QFuture<std::vector<OnlineMod>> getMods(QueryConfig config) = 0;
   virtual void refresh();
   virtual int getTotalMods(QueryConfig config) = 0;
+
+  virtual ModStatus statusMap(const std::string& statusStr) const = 0;
 
   virtual QString displayName() = 0;
 
@@ -72,7 +129,7 @@ class FullFetchIndex : public OnlineIndex {
   void createSortedListIfAbsent(ListSorting sorting);
   std::vector<size_t> filterList(
     const std::vector<size_t>& list,
-    const std::string& searchQuery
+    const QueryConfig& query
   ) const;
   std::vector<OnlineMod> selectList(QueryConfig config);
 public:
@@ -99,6 +156,8 @@ public:
   QFuture<std::vector<OnlineMod>> fetchMods() override;
   QString displayName() override {return "dokimods.me";}
 
+  ModStatus statusMap(const std::string& statusStr) const override;
+
   explicit DokiModsDotMeIndex(QObject* parent = nullptr)
     : FullFetchIndex(parent) {};
 };
@@ -112,6 +171,8 @@ class DDMCIndex : public FullFetchIndex {
 public:
   ListSorting baseSort() const override {return ListSorting::TitleAZ;}
   QFuture<std::vector<OnlineMod>> fetchMods() override;
+
+  ModStatus statusMap(const std::string& statusStr) const override;
   
   QString displayName() override {return "VirtualClub (DDMC)";}
 
