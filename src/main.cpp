@@ -188,8 +188,7 @@ public:
               [this, mods, row]() {
                 Dialog::showActionDialog(
                     dialog(), tr("Remove registered mods?"),
-                    tr("Remove these %1 mod(s) from this profile? Their "
-                       "missing folder will not be restored.")
+                    tr("Remove these %1 mod(s) from this profile?")
                         .arg(mods.size()),
                     QString(), Dialog::YesNo, true)
                     .then(dialog(), [this, mods, row](bool confirmed) {
@@ -201,7 +200,7 @@ public:
                       } catch (const std::exception& error) {
                         Dialog::showActionDialog(
                             dialog(), tr("Could not remove mods"),
-                            tr("Failed to remove a registered mod: %1")
+                            tr("Failed to remove a mod: %1")
                                 .arg(error.what()),
                             QString(), Dialog::Confirm);
                         return;

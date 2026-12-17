@@ -69,6 +69,13 @@ QComboBox:disabled {
   color: %3;
 }
 
+QComboBox QAbstractItemView {
+  border: 2px solid %1;
+  border-radius: 4px;
+  selection-background-color: %2;
+  selection-color: %3;
+}
+
 QProgressBar {
   border: 2px solid %1;
   border-radius: 14px;
@@ -543,8 +550,8 @@ void Dialog::paintEvent(QPaintEvent* /*event*/) {
 
   // Main background vertical gradient
   QLinearGradient bgGradient(0, titleBarHeight, 0, height()-titleBarHeight-BOTTOM_BAR_HEIGHT);
-  bgGradient.setColorAt(0, editColor({"#fff7e7"},alpha));
-  bgGradient.setColorAt(1, editColor({"#ffffff"},alpha));
+  bgGradient.setColorAt(0, editColor(c_bgGradientColorTop,alpha));
+  bgGradient.setColorAt(1, editColor(c_bgGradientColorBottom,alpha));
   painter.fillRect(QRect{0,titleBarHeight,width(),height()-BOTTOM_BAR_HEIGHT-titleBarHeight}, bgGradient);
 
   // Pink bottom bar horizontal gradient

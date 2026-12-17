@@ -545,7 +545,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   connect(m_playButton, &Button::clicked, this, &ModInfoScreen::onPlayButtonClicked);
   contentLayout->addWidget(m_playButton); 
 
-  m_playFromSaveButton = new Button(tr("...from save"), LucideIcons::rotate_cw_clock);
+  m_playFromSaveButton = new Button(tr("...from save"), LucideIcons::backup);
   connect(m_playFromSaveButton, &Button::clicked, [this](){
     Dialog::showContentDialog(
         getMainWindow(), new SaveSelectDialogContent(m_mod.value(), this),

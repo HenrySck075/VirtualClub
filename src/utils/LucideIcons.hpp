@@ -23,12 +23,14 @@ public:
         return icon();
     }
 
-    QPixmap pixmap(const QSize &size = QSize(), const QColor &color = Qt::black) const {
+    QPixmap pixmap(const QSize& size = QSize(), const QColor& color = Qt::black, bool fill = false) const {
         QFile file(m_path);
         if (!file.open(QIODevice::ReadOnly))
             return {};
 
         QByteArray svg = file.readAll();
+        if (fill)
+          svg.replace("fill=\"none\"", "fill=\"currentColor\"");
         svg.replace("currentColor", color.name(QColor::HexRgb).toUtf8());
         QSvgRenderer renderer(svg);
         if (!renderer.isValid())
@@ -56,6 +58,13 @@ public:
 #define LucideIcons_IMPL(...) \
   EVAL(LI_DefineIcons(__VA_ARGS__))
 
+#define LI_DefineAlias_INDIRECT() LI_DefineAlias_
+#define LI_DefineAlias_(base, icon, ...) \
+  inline static const LucideIcon icon = base; \
+  __VA_OPT__(DEFER1(LI_DefineAlias_INDIRECT)()(base, __VA_ARGS__))
+#define LI_DefineAlias(...) \
+  EVAL(LI_DefineAlias_(__VA_ARGS__))
+
 #pragma endregion
 namespace LucideIcons {
   LucideIcons_IMPL(
@@ -74,6 +83,7 @@ namespace LucideIcons {
     folder,
     folder_open_dot,
     folder_pen,
+    funnel,
     globe,
     house,
     image_up,
@@ -91,7 +101,10 @@ namespace LucideIcons {
     trash,
     users,
     x,
-  )
+  );
+
+  LI_DefineAlias(funnel, filter);
+  LI_DefineAlias(rotate_cw_clock, backup);
 };
 
 #endif

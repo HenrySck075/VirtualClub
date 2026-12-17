@@ -9,6 +9,10 @@ const QColor c_secondaryColor(233,25,133);
 const QColor c_primaryLightColor(197,166,196);
 const QColor c_secondaryLightColor(227,162,195);
 const QColor c_disabledColor(150,150,150);
+
+const QColor c_bgGradientColorTop("#fff7e7");
+const QColor c_bgGradientColorBottom("#ffffff");
+
 inline QSoundEffect* c_navigationSfx = nullptr;
 
 inline void initGlobalSfx() {

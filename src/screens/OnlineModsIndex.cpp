@@ -180,7 +180,8 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
   m_nm = createNetworkAccessManager(this);
 
   setStyleSheet(
-    "#header {background-color: #fff7e7;} #footer {background-color: white;}"
+    QString("#header {background-color: %1;} #footer {background-color: %2;}")
+    .arg(qColorToCSSrgb(c_bgGradientColorTop), qColorToCSSrgb(c_bgGradientColorBottom))
   );
 
   setWindowTitle("Browse Mods");
