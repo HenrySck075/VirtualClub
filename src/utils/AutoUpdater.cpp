@@ -14,15 +14,13 @@
 #include <QNetworkRequest>
 #include <QProcess>
 #include <QProgressDialog>
-#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QSettings>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 
-#include <algorithm>
 #include <array>
-#include <filesystem>
+#include <memory>
 
 namespace {
 QString platformName() {
@@ -56,12 +54,6 @@ bool AutoUpdater::isNewerThanCurrent(const nlohmann::json& manifest) {
     return false;
   }
   const QString version = QString::fromStdString(manifest.value("version", ""));
-  const QString minimumVersion =
-      QString::fromStdString(manifest.value("minimum_launcher_version", "0.0.0"));
-  if (parseStableVersion(QStringLiteral(MVC_LAUNCHER_VERSION)) <
-      parseStableVersion(minimumVersion)) {
-    return false;
-  }
 
   if (channel == "stable" && currentChannel == "stable") {
     const auto current = parseStableVersion(QStringLiteral(MVC_LAUNCHER_VERSION));
@@ -113,6 +105,11 @@ void AutoUpdater::fetchManifest() {
         emit checkFailed(tr("The update manifest does not match this platform."));
         return;
       }
+      if (manifest.value("update_protocol", 0) != 2 ||
+          manifest.value("installer_type", std::string()) != "qtifw-offline") {
+        emit checkFailed(tr("This release uses an unsupported update format. Download and run its installer manually."));
+        return;
+      }
       if (!isNewerThanCurrent(manifest)) {
         emit noUpdate();
         return;
@@ -125,22 +122,47 @@ void AutoUpdater::fetchManifest() {
 }
 
 void AutoUpdater::downloadUpdate(const nlohmann::json& manifest) {
-  const QString url = QString::fromStdString(manifest.value("archive_url", ""));
-  const QString expectedHash = QString::fromStdString(manifest.value("sha256", "")).toLower();
-  if (url.isEmpty() || expectedHash.size() != 64) {
+  if (manifest.value("update_protocol", 0) != 2 ||
+      manifest.value("installer_type", std::string()) != "qtifw-offline") {
+    emit checkFailed(tr("This release uses an unsupported update format. Download and run its installer manually."));
+    return;
+  }
+  const QString url = QString::fromStdString(manifest.value("installer_url", ""));
+  const QString expectedHash =
+      QString::fromStdString(manifest.value("installer_sha256", "")).toLower();
+  const QString installerName =
+      QString::fromStdString(manifest.value("installer", ""));
+  static const QRegularExpression sha256Pattern(QStringLiteral("^[0-9a-f]{64}$"));
+  const bool isInstallerForPlatform =
+#ifdef Q_OS_WIN
+      installerName.endsWith(".exe", Qt::CaseInsensitive);
+#else
+      installerName.endsWith(".run", Qt::CaseInsensitive);
+#endif
+  if (url.isEmpty() || installerName.isEmpty() ||
+      QFileInfo(installerName).fileName() != installerName ||
+      !isInstallerForPlatform || !sha256Pattern.match(expectedHash).hasMatch()) {
     emit checkFailed(tr("The update manifest is incomplete."));
     return;
   }
+  if (!manifest.contains("installer_size") ||
+      !manifest["installer_size"].is_number_integer()) {
+    emit checkFailed(tr("The update manifest contains an invalid installer size."));
+    return;
+  }
+  const qint64 expectedSize = manifest["installer_size"].get<qint64>();
+  if (expectedSize <= 0) {
+    emit checkFailed(tr("The update manifest contains an invalid installer size."));
+    return;
+  }
 
-  QTemporaryDir tempDir;
-  tempDir.setAutoRemove(false);
-  if (!tempDir.isValid()) {
+  auto tempDir = std::make_shared<QTemporaryDir>();
+  if (!tempDir->isValid()) {
     emit checkFailed(tr("Could not create an update staging directory."));
     return;
   }
 
-  const QString archiveName = QString::fromStdString(manifest.value("archive", "VirtualClub-update"));
-  const QString archivePath = tempDir.filePath(archiveName);
+  const QString installerPath = tempDir->filePath(installerName);
   QNetworkRequest request(url);
   request.setHeader(QNetworkRequest::UserAgentHeader, "VirtualClub-Updater");
   auto* reply = m_manager->get(request);
@@ -158,7 +180,7 @@ void AutoUpdater::downloadUpdate(const nlohmann::json& manifest) {
             progress->setValue(static_cast<int>(received));
           });
 
-  connect(reply, &QNetworkReply::finished, this, [this, reply, progress, archivePath, expectedHash, manifest]() mutable {
+  connect(reply, &QNetworkReply::finished, this, [this, reply, progress, installerPath, expectedHash, expectedSize, tempDir]() mutable {
     progress->deleteLater();
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
@@ -166,20 +188,19 @@ void AutoUpdater::downloadUpdate(const nlohmann::json& manifest) {
       return;
     }
 
-    QSaveFile file(archivePath);
+    QSaveFile file(installerPath);
     if (!file.open(QIODevice::WriteOnly) || file.write(reply->readAll()) == -1 || !file.commit()) {
       emit checkFailed(tr("Could not save the downloaded update."));
       return;
     }
 
-    QFile digestFile(archivePath);
+    QFile digestFile(installerPath);
     if (!digestFile.open(QIODevice::ReadOnly)) {
       emit checkFailed(tr("Could not verify the downloaded update."));
       return;
     }
-    if (manifest.contains("archive_size") &&
-        digestFile.size() != manifest["archive_size"].get<qint64>()) {
-      emit checkFailed(tr("Update verification failed: archive size mismatch."));
+    if (digestFile.size() != expectedSize) {
+      emit checkFailed(tr("Update verification failed: installer size mismatch."));
       return;
     }
     QCryptographicHash digest(QCryptographicHash::Sha256);
@@ -191,45 +212,57 @@ void AutoUpdater::downloadUpdate(const nlohmann::json& manifest) {
       emit checkFailed(tr("Update verification failed: SHA-256 mismatch."));
       return;
     }
-    startUpdate(manifest, archivePath);
+#ifndef Q_OS_WIN
+    const QFile::Permissions executablePermissions =
+        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
+        QFileDevice::ReadUser | QFileDevice::ExeUser;
+    if (!QFile::setPermissions(installerPath, executablePermissions)) {
+      emit checkFailed(tr("Could not make the downloaded installer executable."));
+      return;
+    }
+#endif
+    startUpdate(installerPath, tempDir.get());
   });
 }
 
-void AutoUpdater::startUpdate(const nlohmann::json& manifest, const QString& archivePath) {
-  const QString installDir = QCoreApplication::applicationDirPath();
-  const QString appExe = QCoreApplication::applicationFilePath();
+bool AutoUpdater::startUpdate(const QString& installerPath, QTemporaryDir* tempDir) {
   const QString pid = QString::number(QCoreApplication::applicationPid());
 
-  QString helper = installDir + "/VirtualClub-Updater";
+  QString helper = QCoreApplication::applicationDirPath() + "/VirtualClub-Updater";
 #ifdef Q_OS_WIN
   helper += ".exe";
 #endif
   if (!QFileInfo::exists(helper)) {
     emit checkFailed(tr("The update helper is missing."));
-    return;
+    return false;
   }
 
   QString launchHelper = helper;
 #ifdef Q_OS_WIN
   const QString tempHelperDir = QDir::temp().filePath(
-      "VirtualClub-Updater-" + QString::number(QRandomGenerator::global()->generate()));
-  QDir().mkpath(tempHelperDir);
+      "VirtualClub-Updater-" + QString::number(QCoreApplication::applicationPid()));
+  if (!QDir().mkpath(tempHelperDir)) {
+    emit checkFailed(tr("Could not prepare the update helper."));
+    return false;
+  }
   launchHelper = tempHelperDir + "/VirtualClub-Updater.exe";
+  QFile::remove(launchHelper);
   if (!QFile::copy(helper, launchHelper)) {
     emit checkFailed(tr("Could not prepare the update helper."));
-    return;
+    return false;
   }
 #endif
 
   QStringList args{
-      "--archive", archivePath,
-      "--install-dir", installDir,
-      "--app", appExe,
-      "--wait-pid", pid,
-      "--preserve-assets"
+      "--installer", installerPath,
+      "--wait-pid", pid
   };
 
   if (!QProcess::startDetached(launchHelper, args)) {
     emit checkFailed(tr("Could not launch the update helper."));
+    return false;
   }
+  tempDir->setAutoRemove(false);
+  QCoreApplication::quit();
+  return true;
 }

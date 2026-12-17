@@ -286,6 +286,10 @@ ChipButton::ChipButton(const QString& text, const LucideIcon& offIcon, const Luc
   : ChipButton(text, parent) {
   setOffIcon(offIcon);
   setOnIcon(onIcon);
+
+  QFont f = font();
+  f.setPointSize(12);
+  setFont(f);
 }
 
 void ChipButton::setOffIcon(std::optional<LucideIcon> icon) {
@@ -323,12 +327,12 @@ void ChipButton::paintEvent(QPaintEvent* event) {
 
   if (isEnabled() && (checked || hovered)) {
     QLinearGradient gradient(bounds.topLeft(), bounds.topRight());
-    if (hovered) {
-      gradient.setColorAt(0, c_secondaryLightColor);
-      gradient.setColorAt(1, c_primaryLightColor);
-    } else {
+    if (checked) {
       gradient.setColorAt(0, c_secondaryColor);
       gradient.setColorAt(1, c_primaryColor);
+    } else if (hovered) {
+      gradient.setColorAt(0, c_secondaryLightColor);
+      gradient.setColorAt(1, c_primaryLightColor);
     }
     painter.fillPath(path, gradient);
   } else if (!isEnabled() && checked) {
@@ -343,7 +347,7 @@ void ChipButton::paintEvent(QPaintEvent* event) {
 
   const QColor contentColor = !isEnabled()
       ? c_disabledColor
-      : (checked && !hovered ? Qt::white : c_primaryColor);
+      : (checked ? Qt::white : c_primaryColor);
   painter.setPen(contentColor);
   painter.setFont(font());
 

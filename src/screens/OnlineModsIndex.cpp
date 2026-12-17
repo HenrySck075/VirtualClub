@@ -321,8 +321,8 @@ OnlineModsIndexScreen::OnlineModsIndexScreen(Router* router, QWidget* parent) : 
     searchBar->setPlaceholderText(tr("Search mods"));
   });
   searchBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-  connect(searchBar, &QLineEdit::textChanged, this, [this](const QString& text){
-    m_searchQuery = text.toStdString();
+  connect(searchBar, &QLineEdit::editingFinished, this, [this, searchBar](){
+    m_searchQuery = searchBar->text().toStdString();
     m_page = 0;
     queryIndex();
   });

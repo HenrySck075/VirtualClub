@@ -12,6 +12,7 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
+class QTemporaryDir;
 
 class AutoUpdater : public QObject {
   Q_OBJECT
@@ -31,5 +32,5 @@ signals:
 private:
   QNetworkAccessManager* m_manager = nullptr;
   void fetchManifest();
-  void startUpdate(const nlohmann::json& manifest, const QString& archivePath);
+  bool startUpdate(const QString& installerPath, QTemporaryDir* tempDir);
 };

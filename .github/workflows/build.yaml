@@ -155,6 +155,9 @@ jobs:
             $svc.WaitForStatus("Running", "00:00:15")
           }
 
+      - name: Install Qt Installer Framework
+        run: python .github/scripts/install_ifw.py
+
       - name: Create vcpkg directories (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -220,7 +223,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          Copy-Item -Path $env:WINFSP_INSTALLER_PATH -Destination "dist\WinFsp-$env:WINFSP_VERSION.msi"
+          Copy-Item -Path $env:WINFSP_INSTALLER_PATH -Destination "dist\WinFsp.msi"
 
       - name: Run CTest
         shell: bash
@@ -274,18 +277,24 @@ jobs:
           }
           Compress-Archive -Path $pdbFiles.FullName -DestinationPath debug-symbols-windows-x64.zip
 
-      # Package Linux Application into a tarball (with assets folder)
-      - name: Package Application (Linux)
-        if: matrix.platform == 'linux'
+      - name: Create QtIFW Installer
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          tar -czvf app-linux-x64.tar.gz -C dist .
-
-      # Package Windows Application into a zip (with assets folder)
-      - name: Package Application (Windows)
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          Compress-Archive -Path dist\* -DestinationPath app-windows-x64.zip
+          VERSION=$(grep -E 'project\(.*VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          INSTALLER="VirtualClub-setup-${PLATFORM}-x64"
+          if [ "$PLATFORM" = "windows" ]; then
+            INSTALLER="${INSTALLER}.exe"
+          else
+            INSTALLER="${INSTALLER}.run"
+          fi
+          python .github/scripts/create_ifw_installer.py \
+            --version "$VERSION" \
+            --platform "$PLATFORM" \
+            --dist-dir dist \
+            --binarycreator "$IFW_BINARYCREATOR" \
+            --output "$INSTALLER"
 
       - name: Create Update Manifest
         shell: bash
@@ -299,12 +308,11 @@ jobs:
           python3 .github/scripts/create_update_manifest.py \
             --channel "${{ env.NIGHTLY == 'true' && 'nightly' || 'stable' }}" \
             --version "${MANIFEST_VERSION}" \
+            --release-version "${VERSION}" \
             --build-id "${GITHUB_SHA}" \
             --platform "${{ matrix.platform }}" \
-            --minimum-version "${VERSION}" \
             --release-url "https://github.com/${{ github.repository }}/releases" \
-            --linux-archive app-linux-x64.tar.gz \
-            --windows-archive app-windows-x64.zip
+            --installer "VirtualClub-setup-${{ matrix.platform }}-x64.${{ matrix.platform == 'windows' && 'exe' || 'run' }}"
 
       # Upload artifacts temporarily for the release job
       - name: Upload Build Artifacts
@@ -312,9 +320,9 @@ jobs:
         with:
           name: build-artifact-${{ matrix.platform }}
           path: |
-            ${{ matrix.platform == 'windows' && 'app-windows-x64.zip' || 'app-linux-x64.tar.gz' }}
+            VirtualClub-setup-${{ matrix.platform }}-x64.${{ matrix.platform == 'windows' && 'exe' || 'run' }}
             update-manifest-${{ matrix.platform }}.json
-            ${{ matrix.platform == 'windows' && 'app-windows-x64.zip.sha256' || 'app-linux-x64.tar.gz.sha256' }}
+            VirtualClub-setup-${{ matrix.platform }}-x64.${{ matrix.platform == 'windows' && 'exe' || 'run' }}.sha256
 
       - name: Upload Debug Symbols
         if: env.NIGHTLY == 'true'
@@ -362,14 +370,14 @@ jobs:
           prerelease: true
           body: Build release for commit ${{ github.sha }}.
           files: |
-            app-linux-x64.tar.gz
-            app-windows-x64.zip
+            VirtualClub-setup-linux-x64.run
+            VirtualClub-setup-windows-x64.exe
             debug-symbols-linux-x64.tar.gz
             debug-symbols-windows-x64.zip
             update-manifest-linux.json
             update-manifest-windows.json
-            app-linux-x64.tar.gz.sha256
-            app-windows-x64.zip.sha256
+            VirtualClub-setup-linux-x64.run.sha256
+            VirtualClub-setup-windows-x64.exe.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -383,12 +391,12 @@ jobs:
           prerelease: false
           body_path: .github/release_body.md
           files: |
-            app-linux-x64.tar.gz
-            app-windows-x64.zip
+            VirtualClub-setup-linux-x64.run
+            VirtualClub-setup-windows-x64.exe
             update-manifest-linux.json
             update-manifest-windows.json
-            app-linux-x64.tar.gz.sha256
-            app-windows-x64.zip.sha256
+            VirtualClub-setup-linux-x64.run.sha256
+            VirtualClub-setup-windows-x64.exe.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

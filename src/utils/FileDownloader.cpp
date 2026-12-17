@@ -39,9 +39,10 @@ void FileDownloader::cancel() {
     }
 
     if (m_currentReply) {
-        m_currentReply->abort();
-        m_currentReply->deleteLater();
+        auto *reply = m_currentReply;
         m_currentReply = nullptr;
+        reply->abort();
+        reply->deleteLater();
     }
 
     emit cancelled();

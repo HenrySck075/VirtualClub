@@ -307,23 +307,34 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path) {
   std::string id = generate_uuid_v4();
   
 
+  py::object iconContentPy = py::none();
+  bool iconFallsBackToBase = false;
+  if (!icon.empty()) {
+    iconContentPy = ArchiveReader::readGameFile({modGameDir}, icon);
+    if (iconContentPy.is_none()) {
+      iconContentPy = ArchiveReader::readGameFile({baseGameDir}, icon);
+      iconFallsBackToBase = !iconContentPy.is_none();
+    }
+  }
+
   bool iconWritten = false;
-  const auto executableIcon = ExecutableIcon::extractWindowsExecutableIcon(
-    path / (buildId + ".exe"));
-  if (!executableIcon.isEmpty() &&
-      executableIcon.size() <= std::numeric_limits<int>::max()) {
-    try {
-      writeIcons(id, reinterpret_cast<const unsigned char*>(executableIcon.constData()),
-                 static_cast<int>(executableIcon.size()));
-      iconWritten = true;
-    } catch (const std::exception& error) {
-      qWarning() << "ModsIndex::installMod: could not write executable icon for mod"
-                 << QString::fromStdString(name) << ":" << error.what();
+  if (iconFallsBackToBase) {
+    const auto executableIcon = ExecutableIcon::extractWindowsExecutableIcon(
+      path / (buildId + ".exe"));
+    if (!executableIcon.isEmpty() &&
+        executableIcon.size() <= std::numeric_limits<int>::max()) {
+      try {
+        writeIcons(id, reinterpret_cast<const unsigned char*>(executableIcon.constData()),
+                   static_cast<int>(executableIcon.size()));
+        iconWritten = true;
+      } catch (const std::exception& error) {
+        qWarning() << "ModsIndex::installMod: could not write executable icon for mod"
+                   << QString::fromStdString(name) << ":" << error.what();
+      }
     }
   }
 
   if (!iconWritten) {
-    auto iconContentPy = readGameFile(icon);
     if (iconContentPy.is_none()) {
       qWarning() << "ModsIndex::installMod: icon content is null for mod" << QString::fromStdString(name);
     } else {

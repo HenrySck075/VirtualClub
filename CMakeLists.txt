@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(VirtualClub VERSION 0.1.3 LANGUAGES C CXX)
+project(VirtualClub VERSION 0.1.4 LANGUAGES C CXX)
 # who tf uses modules here
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
@@ -140,7 +140,7 @@ file(GLOB_RECURSE UPDATER_SOURCES CONFIGURE_DEPENDS "updater_src/*.cpp" "updater
 qt_add_executable(VirtualClub-Updater ${UPDATER_SOURCES})
 target_compile_features(VirtualClub-Updater PRIVATE cxx_std_20)
 target_include_directories(VirtualClub-Updater PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/updater_src)
-target_link_libraries(VirtualClub-Updater PRIVATE Qt6::Core Qt6::Widgets LibArchive::LibArchive)
+target_link_libraries(VirtualClub-Updater PRIVATE Qt6::Core)
 
 target_declare_qt_autogen(VirtualClub-Updater)
 

@@ -1,4 +1,5 @@
-The name's VirtualClub, there's no space in between contrary to popular belief.
+The name's VirtualClub, there's no space in between contrary to popular belief.<br>
+like, the virtual machine, get it?
 
 > This section is mainly for developers. Regular users should skip straight to [the Releases page](https://github.com/HenrySck075/VirtualClub/releases).
 > This application is also in an early stage, so there's prone to bugs, although it's mostly on other parts of the app, the core feature of mod launching works fine, hopefully.
@@ -19,15 +20,24 @@ Settings screen and the Switch user dialog
 Mod info screen and save selection dialog (by clicking "...from save" button)
 
 ## Notice
-This is a completely independent project and is not affiliated with any parties referenced throughout the program's interface.
+This is a completely independent project and is not affiliated with any parties referenced throughout the program's interface, namely Ren'Py (and Team Salvato).
 
-## Dependencies
-These lists the dependencies that do not automatically get installed by the project:
-- Git (ofc)
+## Installing and Updating
+Download and run the installer for your platform from the [Releases page](https://github.com/HenrySck075/VirtualClub/releases). On Windows, the installer requests administrator permission to install additional dependencies, and to enable Windows long-path support. Restart Windows if the installer requests it.
+
+> Version <=0.1.3 users must be updated manually due to changes in distributing the application.
+
+## Development 
+yo hiiiiii
+
+### Dependencies
+The release installer bundles the application runtime. Building from source requires:
+- Git (to get the commit hash for the versioning)
 - Qt6
 - Python
 - FUSE3 (or WinFsp on Windows, requires enabling the driver)
 - LibArchive
+
 
 ### Cross-Compiling (Using MinGW)
 The cross-compiling snippet you saw on the codebase assumes an Arch Linux setup (i use arch btw).<br>

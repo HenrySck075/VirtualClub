@@ -65,13 +65,14 @@ MissingModGroups findMissingModDirectories() {
     std::error_code error;
     const bool isDirectory =
         !mod.modPath.empty() && fs::is_directory(path, error);
-    if (error.value() != ENOENT) {
+    const bool hasError = error.value() != 0 && error.value() != ENOENT;
+    if (hasError) {
       qWarning() << "Could not check mod directory for"
                  << QString::fromStdString(mod.name) << ":"
                  << QString::fromStdString(error.message());
       continue;
     }
-    if (error.value() == ENOENT && !isDirectory) {
+    if (error.value() == ENOENT || !isDirectory) {
       const QString key =
           mod.modPath.empty()
               ? QString()
@@ -238,37 +239,6 @@ int main(int argc, char *argv[]) {
       const std::wstring binDir = executable.substr(0, separator) + L"\\bin";
       SetDllDirectoryW(binDir.c_str());
     }
-  }
-#endif
-
-#ifdef WIN32
-  // Enable long paths, because the launcher's delta path folder can possibly 
-  // easily exceed that length 
-  HKEY hKey = nullptr;
-  LONG status = RegOpenKeyExW(
-      HKEY_LOCAL_MACHINE,
-      L"SYSTEM\\CurrentControlSet\\Control\\FileSystem",
-      0,
-      KEY_SET_VALUE | KEY_WOW64_64KEY,
-      &hKey
-  );
-  if (status != ERROR_SUCCESS) {
-    qWarning() << "Could not open registry key to enable long paths. The mods may not work correctly.";
-  }
-
-  DWORD value = 1;
-  status = RegSetValueExW(
-      hKey,
-      L"LongPathsEnabled",
-      0,
-      REG_DWORD,
-      reinterpret_cast<const BYTE*>(&value),
-      sizeof(value)
-  );
-  RegCloseKey(hKey);
-
-  if (status != ERROR_SUCCESS) {
-    qWarning() << "Could not enable long paths in registry. The mods may not work correctly.";
   }
 #endif
 

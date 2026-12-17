@@ -95,9 +95,10 @@ public:
   void cancel() {
     m_cancelled = true;
     if (m_currentReply) {
-      m_currentReply->abort();
-      m_currentReply->deleteLater();
+      auto* reply = m_currentReply;
       m_currentReply = nullptr;
+      reply->abort();
+      reply->deleteLater();
     }
     m_downloader->cancel();
   }
@@ -417,7 +418,11 @@ public:
       self->m_downloader->cancel();
     };
     connect(m_cancelButton, &Button::clicked, this, onCancel);
-    connect(dialog(), &Dialog::closed, this, onCancel);
+    QTimer::singleShot(0, this, [this, onCancel]() {
+      if (dialog()) {
+        connect(dialog(), &Dialog::closed, this, onCancel);
+      }
+    });
     connect(m_downloader, &OnlineModDownloader::cancelled, this, [self]() {
       if (!self) return;
       self->m_statusLabel->setText(tr("Download cancelled."));
