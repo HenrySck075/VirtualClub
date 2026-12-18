@@ -25,25 +25,34 @@ void ModIndexTests::deserializesAndPersistsMods() {
   modMap["path"] = "/tmp/test-mod";
   modMap["enableDeveloper"] = true;
   modMap["forceRecompile"] = false;
+  modMap["onlineId"] = "catalog-mod-id";
   mods["test-id"] = modMap;
+  auto legacyModMap = modMap;
+  legacyModMap.remove("onlineId");
+  mods["legacy-id"] = legacyModMap;
   seed.setValue("mods", mods);
   QVERIFY(seed.save());
 
   ModsIndex index(QString("%1/store.yaml").arg(temp.path()));
-  QCOMPARE(index.getMods().size(), 1u);
+  QCOMPARE(index.getMods().size(), 2u);
   const ModsIndex::Mod& mod = index.getModByID("test-id");
   QCOMPARE(QString::fromStdString(mod.name), "Test Mod");
   QCOMPARE(QString::fromStdString(mod.version), "1.2.3");
   QVERIFY(mod.enableDeveloper);
   QVERIFY(!mod.forceRecompile);
+  QCOMPARE(QString::fromStdString(mod.onlineId), "catalog-mod-id");
+  QVERIFY(index.getModByID("legacy-id").onlineId.empty());
 
   ModsIndex::Mod copy = mod;
   copy.version = "2.0";
   index.updateMod(copy);
   QCOMPARE(index.getModByID("test-id").version, "2.0");
+  YamlSettings persisted(QString("%1/store.yaml").arg(temp.path()));
+  QCOMPARE(persisted.value("mods/test-id/onlineId").toString(),
+           "catalog-mod-id");
 
   index.removeMod(copy);
-  QCOMPARE(index.getMods().size(), 0u);
+  QCOMPARE(index.getMods().size(), 1u);
   QVERIFY_THROWS_EXCEPTION(std::runtime_error, index.getModByID("test-id"));
 }
 

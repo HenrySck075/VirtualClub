@@ -308,6 +308,8 @@ QFuture<std::vector<OnlineMod>> DokiModsDotMeIndex::fetchMods() {
         screenshots.push_back(baseImageUrl + s.get<std::string>());
       }
       list.push_back({
+        .id = item["id"],
+
         .name = item["title"],
         .description = item["description"],
         .author = authors,
@@ -366,12 +368,14 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
       }
 
       auto alternativeUrlsObj = item["alternative"];
-      std::unordered_map<std::string, std::string> alternativeUrls;
-      if (alternativeUrlsObj.is_object()) {
-        for (auto& [key, value] : alternativeUrlsObj.items()) {
-          if (value.is_string()) {
-            alternativeUrls[key] = value.get<std::string>();
-          }
+      std::vector<OnlineMod::AlternativeVersion> alternativeUrls;
+      if (alternativeUrlsObj.is_array()) {
+        for (auto& altVersionObj : alternativeUrlsObj) {
+          alternativeUrls.push_back({
+            .id = altVersionObj["id"],
+            .name = altVersionObj["name"],
+            .url = altVersionObj["url"]
+          });
         }
       }
 
@@ -379,6 +383,8 @@ QFuture<std::vector<OnlineMod>> DDMCIndex::fetchMods() {
         item["date"] == "" ? std::nullopt : std::make_optional(parseIso8601(item["date"].get<std::string>(), "%Y-%m-%d"));
       auto lastUpdated = item["updated"].is_null() ? creationDate : parseIso8601(item["updated"].get<std::string>(), "%Y-%m-%d");
       list.push_back({
+        .id = item["id"],
+
         .name = item["name"],
         .description = item["description"],
         .author = item["developer"],

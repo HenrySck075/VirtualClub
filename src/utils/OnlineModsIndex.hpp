@@ -69,6 +69,16 @@ namespace ModStatusCheck {
 
 
 struct OnlineMod {
+  struct AlternativeVersion {
+    std::string id;
+
+    std::string name;
+    std::string url;
+  };
+
+  // ID of the mod assigned by the index
+  std::string id;
+
   std::string name;
   std::string description;
   std::string author;
@@ -80,10 +90,12 @@ struct OnlineMod {
 
   // Download URL
   std::string url;
-  // Other versions: {"version name": "download url"}
-  std::unordered_map<std::string, std::string> alternativeUrls;
+  // Other versions
+  std::vector<AlternativeVersion> alternativeUrls;
 
+  // Date of the first release
   std::optional<std::chrono::sys_days> creationDate;
+  // Date of the latest update of the mod. Should at LEAST be the same as creation date
   std::optional<std::chrono::sys_days> lastUpdated;
 };
 

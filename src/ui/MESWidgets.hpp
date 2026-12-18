@@ -38,6 +38,11 @@ public:
 
     void setPrimaryColor(const QColor& color) { m_primaryColor = color; }
     void setSecondaryColor(const QColor& color) { m_secondaryColor = color; }
+    void setLucideIcon(const LucideIcon& icon) {
+        m_lucideIcon = icon;
+        setIcon(icon.icon());
+        update();
+    }
 
 protected:
     void paintEvent(QPaintEvent* event) override;

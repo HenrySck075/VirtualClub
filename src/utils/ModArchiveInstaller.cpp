@@ -189,7 +189,7 @@ std::string extractArchive(const char* archiveName, const char* extractDirectory
 
 ModArchiveInstaller::Result ModArchiveInstaller::installFromArchive(
     const QString& archivePath, const QString& extractionDirectory,
-    ProgressCallback progress) {
+    ProgressCallback progress, const std::string& onlineId) {
   const QByteArray archivePathBytes = archivePath.toUtf8();
   const QByteArray extractionDirectoryBytes = extractionDirectory.toUtf8();
   if (!QDir().mkpath(extractionDirectory)) {
@@ -208,7 +208,7 @@ ModArchiveInstaller::Result ModArchiveInstaller::installFromArchive(
   }
 
   try {
-    ModsIndex::get()->installMod(modDirectory);
+    ModsIndex::get()->installMod(modDirectory, onlineId);
   } catch (const std::exception& error) {
     throw Error(ErrorStage::Installation, error.what());
   }

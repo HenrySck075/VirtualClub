@@ -43,7 +43,8 @@ ModsIndex::ModsIndex(const QString &path)
       modMap["buildId"].toString().toStdString(),
       modMap["path"].toString().toStdString(),
       modMap["enableDeveloper"].toBool(),
-      modMap["forceRecompile"].toBool()
+      modMap["forceRecompile"].toBool(),
+      modMap["onlineId"].toString().toStdString()
     };
     m_modsList.push_back(mod);
   }
@@ -95,6 +96,7 @@ ModsIndex::~ModsIndex() {
     modMap["path"] = QString::fromStdString(mod.modPath);
     modMap["enableDeveloper"] = mod.enableDeveloper;
     modMap["forceRecompile"] = mod.forceRecompile;
+    modMap["onlineId"] = QString::fromStdString(mod.onlineId);
     mods[QString::fromStdString(mod.id)] = modMap;
   }
 
@@ -222,6 +224,7 @@ void ModsIndex::updateMod(const Mod& mod, const QString& iconPath) {
     modMap["path"] = QString::fromStdString(storedMod.modPath);
     modMap["enableDeveloper"] = storedMod.enableDeveloper;
     modMap["forceRecompile"] = storedMod.forceRecompile;
+    modMap["onlineId"] = QString::fromStdString(storedMod.onlineId);
     mods[QString::fromStdString(storedMod.id)] = modMap;
   }
   m_store->setValue("mods", mods);
@@ -241,7 +244,8 @@ std::string ModsIndex::Mod::getIconPath() const {
   return "qrc:/missing.png";
 };
 
-ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path) {
+ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path,
+                                     const std::string& onlineId) {
   // installMod() may be invoked by a QThreadPool worker. pybind11 objects
   // require an active GIL whenever they are created or destroyed.
   py::gil_scoped_acquire gil;
@@ -357,7 +361,9 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path) {
     version,
     buildId,
     path.string(),
-    false
+    false,
+    false,
+    onlineId
   };
   m_modsList.push_back(mod);
 
@@ -400,6 +406,7 @@ void ModsIndex::removeMod(Mod& mod) {
     throw std::invalid_argument("Supplied mod of ID " + mod.id + " does not exist.");
   }
   m_modsList.erase(i);
+  removeModFromRecentlyPlayed(modId);
 
   // delete the icons
   auto iconsDir = std::filesystem::path(
@@ -451,6 +458,17 @@ void ModsIndex::addModToRecentlyPlayed(const std::string& id) {
   emit recentlyPlayedUpdated();
 }
 
+void ModsIndex::removeModFromRecentlyPlayed(const std::string& id) {
+  
+  auto qid = QString::fromStdString(id);
+  auto list = m_store->value(STK_RECENTLIST, QVariantList()).toList();
+
+  if (list.contains(qid)) {
+    list.removeAll(qid);
+    m_store->setValue(STK_RECENTLIST, list);
+    emit recentlyPlayedUpdated();
+  }
+}
 const std::vector<ModsIndex::Mod>& ModsIndex::getRecentlyPlayed() {
   
   static std::vector<Mod> recentlyPlayed;

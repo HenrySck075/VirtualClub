@@ -31,7 +31,8 @@ using ProgressCallback = std::function<void(int extractedFiles, int totalFiles)>
 
 Result installFromArchive(const QString& archivePath,
                           const QString& extractionDirectory,
-                          ProgressCallback progress = {});
+                          ProgressCallback progress = {},
+                          const std::string& onlineId = {});
 
 }
 

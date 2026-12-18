@@ -72,6 +72,7 @@ namespace LucideIcons {
     arrow_right,
     bug,
     calendar,
+    check,
     chevron_left,
     chevron_right,
     chevrons_left,
@@ -105,6 +106,7 @@ namespace LucideIcons {
 
   LI_DefineAlias(funnel, filter);
   LI_DefineAlias(rotate_cw_clock, backup);
+  LI_DefineAlias(check, done, completed, finished, okay, ok, enabled);
 };
 
 #endif

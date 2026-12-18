@@ -52,6 +52,27 @@ extern "C" {
 #undef min
 #undef max
 
+namespace {
+
+bool isOnlineModDownloaded(const std::string& onlineId) {
+  if (onlineId.empty()) return false;
+  const auto& installedMods = ModsIndex::get()->getMods();
+  return std::any_of(installedMods.begin(), installedMods.end(),
+                     [&onlineId](const ModsIndex::Mod& mod) {
+                       return mod.onlineId == onlineId;
+                     });
+}
+
+void setOnlineDownloadButtonState(Button* button, bool downloaded,
+                                  const QString& downloadText,
+                                  const QString& downloadedText) {
+  button->setText(downloaded ? downloadedText : downloadText);
+  button->setLucideIcon(downloaded ? LucideIcons::check : LucideIcons::download);
+  button->setEnabled(!downloaded);
+}
+
+}
+
 class OnlineModDownloader : public QObject {
   Q_OBJECT
 public:
@@ -456,12 +477,14 @@ public:
               }
             });
     connect(m_downloader, &OnlineModDownloader::finished, this,
-            [self, fallbackRoute, modName = m_mod.name](const QString& filePath) {
+            [self, fallbackRoute, modName = m_mod.name,
+             onlineId = m_mod.id](const QString& filePath) {
       if (!self) return;
       self->m_cancelButton->setEnabled(false);
       self->setAllowClosing(false);
       self->m_statusLabel->setText(tr("Extracting mod..."));
-      QThreadPool::globalInstance()->start([self, filePath, fallbackRoute, modName]() {
+      QThreadPool::globalInstance()->start(
+          [self, filePath, fallbackRoute, modName, onlineId]() {
         const auto storagePath = QSettings().value(GSTK_STORAGE_PATH).toString();
         QDir storageDir(storagePath);
         if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
@@ -486,7 +509,8 @@ public:
                       self->m_progressBar->setValue(extractedFiles);
                     },
                     Qt::QueuedConnection);
-              });
+              },
+              onlineId);
 
           if (!result.installed) {
             QMetaObject::invokeMethod(qApp, [self, extractDir]() {
@@ -598,14 +622,13 @@ public:
     listLayout->setContentsMargins(0, 0, 0, 0);
     listLayout->setSpacing(8);
 
-    std::vector<std::pair<std::string, std::string>> versions(
-        m_mod.alternativeUrls.begin(), m_mod.alternativeUrls.end());
+    auto versions = m_mod.alternativeUrls;
     std::sort(versions.begin(), versions.end(),
               [](const auto& left, const auto& right) {
-                return left.first < right.first;
+                return left.name < right.name;
               });
 
-    for (const auto& [version, url] : versions) {
+    for (const auto& version : versions) {
       auto* item = new QFrame(list);
       item->setObjectName("alternativeVersionItem");
       item->setStyleSheet(
@@ -618,12 +641,13 @@ public:
       itemLayout->setContentsMargins(10, 8, 10, 8);
       itemLayout->setSpacing(8);
 
-      auto* versionLabel = new QLabel(QString::fromStdString(version), item);
+      auto* versionLabel =
+          new QLabel(QString::fromStdString(version.name), item);
       versionLabel->setFont(QFont("Quicksand", 11, QFont::DemiBold));
       versionLabel->setWordWrap(true);
       itemLayout->addWidget(versionLabel, 1);
 
-      const auto urlText = QString::fromStdString(url);
+      const auto urlText = QString::fromStdString(version.url);
       auto* copyButton = new IconButton(LucideIcons::link, item);
       copyButton->setToolTip(tr("Copy download URL"));
       copyButton->setAccessibleName(tr("Copy download URL"));
@@ -634,9 +658,31 @@ public:
 
       auto* downloadButton =
           new Button(tr("Download"), LucideIcons::download, item);
-      connect(downloadButton, &QPushButton::clicked, this, [this, url]() {
+      const auto onlineId = version.id;
+      const auto downloadText = tr("Download");
+      const auto downloadedText = tr("Downloaded");
+      setOnlineDownloadButtonState(
+          downloadButton, isOnlineModDownloaded(onlineId), downloadText,
+          downloadedText);
+      connect(ModsIndex::get().get(), &ModsIndex::modInstalled, this,
+              [downloadButton, onlineId, downloadText, downloadedText](
+                  const ModsIndex::Mod& installedMod) {
+                if (installedMod.onlineId != onlineId) return;
+                setOnlineDownloadButtonState(downloadButton, true,
+                                             downloadText, downloadedText);
+              });
+      connect(ModsIndex::get().get(), &ModsIndex::modRemoved, this,
+              [downloadButton, onlineId, downloadText, downloadedText](
+                  const QString&) {
+                setOnlineDownloadButtonState(
+                    downloadButton, isOnlineModDownloaded(onlineId),
+                    downloadText, downloadedText);
+              });
+      connect(downloadButton, &QPushButton::clicked, this,
+              [this, url = version.url, onlineId]() {
         OnlineMod downloadMod = m_mod;
         downloadMod.url = url;
+        downloadMod.id = onlineId;
         Dialog::showContentDialog(
             dialog(),
             new DownloadDialogContent(std::move(downloadMod)));
@@ -718,6 +764,25 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
     });
 
     auto* downloadButton = new Button(tr("Download"), LucideIcons::download, this);
+    const auto downloadText = tr("Download");
+    const auto downloadedText = tr("Downloaded");
+    setOnlineDownloadButtonState(
+      downloadButton, isOnlineModDownloaded(m_mod.id), downloadText,
+      downloadedText);
+    connect(ModsIndex::get().get(), &ModsIndex::modInstalled, this,
+            [downloadButton, onlineId = m_mod.id, downloadText,
+             downloadedText](const ModsIndex::Mod& installedMod) {
+              if (installedMod.onlineId != onlineId) return;
+              setOnlineDownloadButtonState(downloadButton, true, downloadText,
+                                           downloadedText);
+            });
+    connect(ModsIndex::get().get(), &ModsIndex::modRemoved, this,
+            [downloadButton, onlineId = m_mod.id, downloadText,
+             downloadedText](const QString&) {
+              setOnlineDownloadButtonState(
+                  downloadButton, isOnlineModDownloaded(onlineId), downloadText,
+                  downloadedText);
+            });
     connect(downloadButton, &QPushButton::clicked, this, [this]() {
       Dialog::showContentDialog(
         getMainWindow(), new DownloadDialogContent(m_mod)

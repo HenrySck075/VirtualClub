@@ -21,6 +21,7 @@ public:
 
     bool enableDeveloper;
     bool forceRecompile;
+    std::string onlineId;
 
     std::string getIconPath() const;
 
@@ -43,6 +44,7 @@ public:
   static std::shared_ptr<ModsIndex> get();
 
   void addModToRecentlyPlayed(const std::string& id);
+  void removeModFromRecentlyPlayed(const std::string& id);
   const std::vector<Mod>& getRecentlyPlayed();
 
 signals:
@@ -54,7 +56,7 @@ signals:
 public:
   const std::vector<Mod>& getMods();
   // Install a mod from a directory.
-  Mod installMod(std::filesystem::path path);
+  Mod installMod(std::filesystem::path path, const std::string& onlineId = {});
   // Install a mod with metadata from another mod. or copy
   Mod installMod(const Mod& mod);
   void updateMod(const Mod& mod, const QString& iconPath = {});
