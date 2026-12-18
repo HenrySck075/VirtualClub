@@ -37,6 +37,7 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QTimer>
 #include <QUrlQuery>
+#include <functional>
 #include <utility>
 #include <algorithm>
 #include "utils/FileDownloader.hpp"
@@ -378,9 +379,13 @@ private:
   QProgressBar* m_progressBar = nullptr;
   QLabel* m_statusLabel = nullptr;
   Button* m_cancelButton = nullptr;
+  QMetaObject::Connection m_cancelConnection;
+  QMetaObject::Connection m_dialogCloseConnection;
+  std::function<void(const std::string&)> m_onGo;
 
   void finishTask() {
     setAllowClosing(true);
+    QObject::disconnect(m_dialogCloseConnection);
     if (m_cancelButton) {
       m_cancelButton->setEnabled(false);
     }
@@ -404,8 +409,10 @@ private:
   }
 
 public:
-  explicit DownloadDialogContent(OnlineMod mod, QWidget* parent = nullptr)
-    : DialogContent(parent), m_mod(std::move(mod)) {
+  explicit DownloadDialogContent(
+      OnlineMod mod, std::function<void(const std::string&)> onGo,
+      QWidget* parent = nullptr)
+    : DialogContent(parent), m_mod(std::move(mod)), m_onGo(std::move(onGo)) {
     setWindowTitle(tr("Download mod"));
     setAllowClosing(true);
     setFixedWidth(420);
@@ -438,10 +445,10 @@ public:
       if (!self || !self->m_downloader) return;
       self->m_downloader->cancel();
     };
-    connect(m_cancelButton, &Button::clicked, this, onCancel);
+    m_cancelConnection = connect(m_cancelButton, &Button::clicked, this, onCancel);
     QTimer::singleShot(0, this, [this, onCancel]() {
       if (dialog()) {
-        connect(dialog(), &Dialog::closed, this, onCancel);
+        m_dialogCloseConnection = connect(dialog(), &Dialog::closed, this, onCancel);
       }
     });
     connect(m_downloader, &OnlineModDownloader::cancelled, this, [self]() {
@@ -525,12 +532,23 @@ public:
           }
 
           QFile::remove(filePath);
-          QMetaObject::invokeMethod(qApp, [self]() {
+          QMetaObject::invokeMethod(
+              qApp, [self, installedModId = result.installedModId]() {
             if (!self) return;
             self->m_progressBar->setValue(100);
             self->m_statusLabel->setText(tr("Download complete."));
             self->finishTask();
-            self->closeDialog();
+            self->m_cancelButton->setText(tr("Go"));
+            self->m_cancelButton->setLucideIcon(LucideIcons::arrow_right);
+            self->m_cancelButton->setEnabled(true);
+            QObject::disconnect(self->m_cancelConnection);
+            self->m_cancelConnection = connect(
+                self->m_cancelButton, &Button::clicked, self,
+                [self, installedModId]() {
+                  if (!self) return;
+                  self->closeDialog();
+                  self->m_onGo(installedModId);
+                });
           }, Qt::QueuedConnection);
         } catch (const ModArchiveInstaller::Error& error) {
           QMetaObject::invokeMethod(
@@ -598,11 +616,13 @@ class AlternativeVersionsDialogContent : public DialogContent {
   Q_OBJECT
 private:
   OnlineMod m_mod;
+  Router* m_router = nullptr;
 
 public:
   explicit AlternativeVersionsDialogContent(OnlineMod mod,
+                                            Router* router,
                                             QWidget* parent = nullptr)
-      : DialogContent(parent), m_mod(std::move(mod)) {
+      : DialogContent(parent), m_mod(std::move(mod)), m_router(router) {
     setWindowTitle(tr("Available versions"));
     setFixedWidth(560);
 
@@ -683,9 +703,14 @@ public:
         OnlineMod downloadMod = m_mod;
         downloadMod.url = url;
         downloadMod.id = onlineId;
+        QPointer<AlternativeVersionsDialogContent> self(this);
+        auto onGo = [self, router = m_router](const std::string& modId) {
+          if (self) self->closeDialog();
+          router->navigate(QString("/mods/%1").arg(QString::fromStdString(modId)));
+        };
         Dialog::showContentDialog(
             dialog(),
-            new DownloadDialogContent(std::move(downloadMod)));
+            new DownloadDialogContent(std::move(downloadMod), std::move(onGo)));
       });
       itemLayout->addWidget(downloadButton);
       listLayout->addWidget(item);
@@ -784,8 +809,11 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
                   downloadedText);
             });
     connect(downloadButton, &QPushButton::clicked, this, [this]() {
+      auto onGo = [router = m_router](const std::string& modId) {
+        router->navigate(QString("/mods/%1").arg(QString::fromStdString(modId)));
+      };
       Dialog::showContentDialog(
-        getMainWindow(), new DownloadDialogContent(m_mod)
+        getMainWindow(), new DownloadDialogContent(m_mod, std::move(onGo))
       );
     });
 
@@ -795,7 +823,7 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
       connect(alternativeVersionsButton, &QPushButton::clicked, this, [this]() {
         Dialog::showContentDialog(
             getMainWindow(),
-            new AlternativeVersionsDialogContent(m_mod));
+            new AlternativeVersionsDialogContent(m_mod, m_router));
       });
     }
 

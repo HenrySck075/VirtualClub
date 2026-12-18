@@ -202,13 +202,14 @@ ModArchiveInstaller::Result ModArchiveInstaller::installFromArchive(
       archivePathBytes.constData(), extractionDirectoryBytes.constData(),
       totalFiles, progress);
 
-  Result result{extractionDirectory, false};
+  Result result{extractionDirectory, false, {}};
   if (modDirectory.empty()) {
     return result;
   }
 
   try {
-    ModsIndex::get()->installMod(modDirectory, onlineId);
+    result.installedModId =
+        ModsIndex::get()->installMod(modDirectory, onlineId).id;
   } catch (const std::exception& error) {
     throw Error(ErrorStage::Installation, error.what());
   }

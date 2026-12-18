@@ -19,28 +19,99 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 
-#include <array>
-#include <memory>
+#include <algorithm>
+#include <optional>
+#include <utility>
 
 namespace {
+struct StableVersion {
+  QString major;
+  QString minor;
+  QString patch;
+  QStringList prerelease;
+};
+
+bool isNumericIdentifier(const QString& identifier) {
+  if (identifier.isEmpty()) return false;
+  for (const QChar character : identifier) {
+    if (character < u'0' || character > u'9') return false;
+  }
+  return true;
+}
+
+int compareNumericIdentifiers(const QString& left, const QString& right) {
+  if (left.size() != right.size()) {
+    return left.size() < right.size() ? -1 : 1;
+  }
+  const int comparison = QString::compare(left, right, Qt::CaseSensitive);
+  return comparison < 0 ? -1 : comparison > 0 ? 1 : 0;
+}
+
+std::optional<StableVersion> parseStableVersion(const QString& version) {
+  static const QRegularExpression versionPattern(
+      QStringLiteral(
+          "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)"
+          "(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?"
+          "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"));
+  const auto match = versionPattern.match(version);
+  if (!match.hasMatch()) return std::nullopt;
+
+  StableVersion result{
+      match.captured(1), match.captured(2), match.captured(3), {}};
+  if (!match.captured(4).isEmpty()) {
+    result.prerelease = match.captured(4).split('.');
+    for (const QString& identifier : result.prerelease) {
+      if (isNumericIdentifier(identifier) && identifier.size() > 1 &&
+          identifier.startsWith('0')) {
+        return std::nullopt;
+      }
+    }
+  }
+  return result;
+}
+
+int compareStableVersions(const StableVersion& left, const StableVersion& right) {
+  for (const auto& [leftPart, rightPart] :
+       {std::pair{&left.major, &right.major},
+        std::pair{&left.minor, &right.minor},
+        std::pair{&left.patch, &right.patch}}) {
+    const int comparison = compareNumericIdentifiers(*leftPart, *rightPart);
+    if (comparison != 0) return comparison;
+  }
+
+  if (left.prerelease.isEmpty() || right.prerelease.isEmpty()) {
+    if (left.prerelease.isEmpty() == right.prerelease.isEmpty()) return 0;
+    return left.prerelease.isEmpty() ? 1 : -1;
+  }
+
+  const qsizetype commonSize = std::min(left.prerelease.size(), right.prerelease.size());
+  for (qsizetype i = 0; i < commonSize; ++i) {
+    const QString& leftIdentifier = left.prerelease[i];
+    const QString& rightIdentifier = right.prerelease[i];
+    const bool leftNumeric = isNumericIdentifier(leftIdentifier);
+    const bool rightNumeric = isNumericIdentifier(rightIdentifier);
+    int comparison = 0;
+    if (leftNumeric && rightNumeric) {
+      comparison = compareNumericIdentifiers(leftIdentifier, rightIdentifier);
+    } else if (leftNumeric != rightNumeric) {
+      comparison = leftNumeric ? -1 : 1;
+    } else {
+      const int lexicalComparison =
+          QString::compare(leftIdentifier, rightIdentifier, Qt::CaseSensitive);
+      comparison = lexicalComparison < 0 ? -1 : lexicalComparison > 0 ? 1 : 0;
+    }
+    if (comparison != 0) return comparison;
+  }
+  if (left.prerelease.size() == right.prerelease.size()) return 0;
+  return left.prerelease.size() < right.prerelease.size() ? -1 : 1;
+}
+
 QString platformName() {
 #ifdef Q_OS_WIN
   return "windows";
 #else
   return "linux";
 #endif
-}
-
-std::array<int, 3> parseStableVersion(QString version) {
-  version.remove(QRegularExpression("^v"));
-  std::array<int, 3> result{0, 0, 0};
-  const auto parts = version.split('.');
-  for (int i = 0; i < 3 && i < parts.size(); ++i) {
-    bool ok = false;
-    result[i] = parts[i].toInt(&ok);
-    if (!ok) result[i] = 0;
-  }
-  return result;
 }
 }
 
@@ -58,7 +129,7 @@ bool AutoUpdater::isNewerThanCurrent(const nlohmann::json& manifest) {
   if (channel == "stable" && currentChannel == "stable") {
     const auto current = parseStableVersion(QStringLiteral(MVC_LAUNCHER_VERSION));
     const auto available = parseStableVersion(version);
-    return available > current;
+    return current && available && compareStableVersions(*available, *current) > 0;
   }
 
   if (channel == "nightly") {

@@ -6,6 +6,15 @@ Component.prototype.createOperations = function() {
     if (systemInfo.productType !== "windows")
         return;
 
+    // why tf do i have to do this, why dont the installer do that itself
+    component.addOperation(
+        "CreateShortcut",
+        installer.value("RunProgram"),
+        "@StartMenuDir@/VirtualClub.lnk",
+        "workingDirectory=@TargetDir@",
+        "description=Scientists reveal the hi"
+    )
+
     component.addElevatedOperation(
         "Execute",
         "{0,1638,3010}",

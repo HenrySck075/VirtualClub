@@ -11,6 +11,7 @@ namespace ModArchiveInstaller {
 struct Result {
   QString extractionDirectory;
   bool installed = false;
+  std::string installedModId;
 };
 
 enum class ErrorStage {
