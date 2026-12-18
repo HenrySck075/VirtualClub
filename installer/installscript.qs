@@ -28,12 +28,15 @@ Component.prototype.createOperations = function() {
         "1",
         "/f"
     );
+    var winfspMsi = installer.toNativeSeparators(
+        installer.value("TargetDir") + "/WinFsp.msi"
+    );
     component.addElevatedOperation(
         "Execute",
         "{0,1638,3010}",
         "msiexec.exe",
         "/i",
-        "@TargetDir@/WinFsp.msi",
+        winfspMsi,
         "/qn",
         "/norestart"
     );
