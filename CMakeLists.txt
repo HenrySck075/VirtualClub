@@ -247,7 +247,7 @@ set(LEXBOR_BUILD_STATIC OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     lexbor
     GIT_REPOSITORY https://github.com/lexbor/lexbor.git
-    GIT_TAG        a3ef34984689fe514716ccc561234a5a8266db4d
+    GIT_TAG        25369c891f475fa7383d905e45a0ed6a96271617
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(lexbor)
