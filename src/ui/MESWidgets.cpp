@@ -396,8 +396,6 @@ OverlayWidget::OverlayWidget(QWidget* parent) : QWidget(parent) {
     ChildResizerFilter* filter = new ChildResizerFilter(this, parent);
     parent->installEventFilter(filter);
   }
-  setAttribute(Qt::WA_TransparentForMouseEvents, true);
-
 }
 
 void OverlayWidget::paintEvent(QPaintEvent*) {
@@ -406,11 +404,15 @@ void OverlayWidget::paintEvent(QPaintEvent*) {
   painter.fillRect(rect(), QColor(0, 0, 0, 110)); 
 }
 
+void OverlayWidget::mousePressEvent(QMouseEvent* event) {
+  event->accept();
+}
+
 void OverlayWidget::mouseReleaseEvent(QMouseEvent* event) {
   if (event->button() == Qt::LeftButton) {
     emit clicked();
   }
-  QWidget::mousePressEvent(event);
+  event->accept();
 }
 
 // ==========================================

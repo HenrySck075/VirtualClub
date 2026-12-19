@@ -97,6 +97,7 @@ namespace LucideIcons {
     play,
     plus,
     refresh_cw,
+    rotate_ccw,
     rotate_cw_clock,
     settings,
     timer,
@@ -108,6 +109,7 @@ namespace LucideIcons {
   LI_DefineAlias(check, done, completed, finished, okay, ok, enabled);
   LI_DefineAlias(database_backup, restore);
   LI_DefineAlias(funnel, filter);
+  LI_DefineAlias(rotate_ccw, reverse);
   LI_DefineAlias(rotate_cw_clock, backup);
 };
 

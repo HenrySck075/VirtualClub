@@ -562,9 +562,9 @@ QListWidget::item:selected:!active {
     buttons->setSpacing(8);
     buttons->addStretch();
     m_restoreSelectedButton =
-        new Button(tr("Restore selected"), LucideIcons::restore, this);
+        new Button(tr("Restore selected"), LucideIcons::reverse, this);
     m_restoreAllButton =
-        new Button(tr("Restore all"), LucideIcons::restore, this);
+        new Button(tr("Restore all"), LucideIcons::reverse, this);
     auto* closeButton = new Button(tr("Close"), this);
     buttons->addWidget(m_restoreSelectedButton);
     buttons->addWidget(m_restoreAllButton);
