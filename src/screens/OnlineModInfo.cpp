@@ -408,6 +408,15 @@ private:
     return QString::fromStdString(mod.name).replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_") + ".zip";
   }
 
+  static QString installedModName(const OnlineMod& mod) {
+    auto name = QString::fromStdString(mod.name);
+    const auto version = QString::fromStdString(mod.version).trimmed();
+    if (!version.isEmpty()) {
+      name += QString(" (%1)").arg(version);
+    }
+    return name;
+  }
+
 public:
   explicit DownloadDialogContent(
       OnlineMod mod, std::function<void(const std::string&)> onGo,
@@ -485,13 +494,14 @@ public:
             });
     connect(m_downloader, &OnlineModDownloader::finished, this,
             [self, fallbackRoute, modName = m_mod.name,
+             installedName = installedModName(m_mod),
              onlineId = m_mod.id](const QString& filePath) {
       if (!self) return;
       self->m_cancelButton->setEnabled(false);
       self->setAllowClosing(false);
       self->m_statusLabel->setText(tr("Extracting mod..."));
       QThreadPool::globalInstance()->start(
-          [self, filePath, fallbackRoute, modName, onlineId]() {
+          [self, filePath, fallbackRoute, modName, installedName, onlineId]() {
         const auto storagePath = QSettings().value(GSTK_STORAGE_PATH).toString();
         QDir storageDir(storagePath);
         if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
@@ -533,10 +543,22 @@ public:
 
           QFile::remove(filePath);
           QMetaObject::invokeMethod(
-              qApp, [self, installedModId = result.installedModId]() {
+              qApp, [self, installedModId = result.installedModId,
+                     installedName]() {
             if (!self) return;
+            QString completionMessage = tr("Download complete.");
+            try {
+              auto installedMod =
+                  ModsIndex::get()->getModByID(installedModId);
+              installedMod.name = installedName.toStdString();
+              ModsIndex::get()->updateMod(installedMod);
+            } catch (const std::exception& error) {
+              completionMessage =
+                  tr("Download complete, but the mod could not be renamed: %1")
+                      .arg(QString::fromStdString(error.what()));
+            }
             self->m_progressBar->setValue(100);
-            self->m_statusLabel->setText(tr("Download complete."));
+            self->m_statusLabel->setText(completionMessage);
             self->finishTask();
             self->m_cancelButton->setText(tr("Go"));
             self->m_cancelButton->setLucideIcon(LucideIcons::arrow_right);
@@ -699,10 +721,12 @@ public:
                     downloadText, downloadedText);
               });
       connect(downloadButton, &QPushButton::clicked, this,
-              [this, url = version.url, onlineId]() {
+              [this, url = version.url, onlineId,
+               versionName = version.name]() {
         OnlineMod downloadMod = m_mod;
         downloadMod.url = url;
         downloadMod.id = onlineId;
+        downloadMod.version = versionName;
         QPointer<AlternativeVersionsDialogContent> self(this);
         auto onGo = [self, router = m_router](const std::string& modId) {
           if (self) self->closeDialog();
