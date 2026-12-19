@@ -12,9 +12,13 @@
 #include "utils/ModIndex.hpp"
 #include "utils/SessionManager.hpp"
 #include "utils/utils.hpp"
+#include "vfs/vfs_core.hpp"
+#include "consts.hpp"
 #include <QDesktopServices>
 #include <QPointer>
 #include <QFileInfo>
+#include <QListWidget>
+#include <QSettings>
 #include <vector>
 #include <archive.h>
 #include <archive_entry.h>
@@ -456,6 +460,154 @@ public:
   }
 };
 
+class WhiteoutRestoreDialogContent : public DialogContent {
+  Q_OBJECT
+  vfs::WhiteoutStore m_whiteouts;
+  QListWidget* m_entries = nullptr;
+  QLabel* m_emptyLabel = nullptr;
+  Button* m_restoreSelectedButton = nullptr;
+  Button* m_restoreAllButton = nullptr;
+
+  QString errorMessage(vfs::Status status) const {
+    switch (status) {
+    case vfs::Status::PermissionDenied:
+      return tr("Permission was denied while saving the whiteouts file.");
+    case vfs::Status::NoSpace:
+      return tr("There is not enough storage space to save the whiteouts file.");
+    case vfs::Status::ReadOnly:
+      return tr("The storage location is read-only.");
+    default:
+      return tr("Could not save the whiteouts file (VFS status %1).")
+          .arg(static_cast<int>(status));
+    }
+  }
+
+  void refreshEntries() {
+    m_entries->clear();
+    for (const auto& path : m_whiteouts.entries()) {
+      m_entries->addItem(QString::fromStdString(path));
+    }
+    const bool hasEntries = m_entries->count() > 0;
+    m_emptyLabel->setVisible(!hasEntries);
+    m_restoreAllButton->setEnabled(hasEntries);
+    m_restoreSelectedButton->setEnabled(!m_entries->selectedItems().isEmpty());
+  }
+
+  void reportFailure(const QString& path, vfs::Status status) {
+    Dialog::showActionDialog(
+        dialog(), tr("Restore failed"),
+        tr("Could not restore %1. %2").arg(path, errorMessage(status)),
+        QString(), Dialog::Confirm, true);
+  }
+
+public:
+  explicit WhiteoutRestoreDialogContent(const std::string& modId)
+      : m_whiteouts(vfs::WhiteoutStore::filePathForStorage(
+            QSettings().value(GSTK_STORAGE_PATH).toString().toStdString(),
+            modId)) {
+    setWindowTitle(tr("Restore hidden files"));
+    m_whiteouts.load();
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(24, 20, 24, 20);
+    layout->setSpacing(12);
+
+    m_entries = new QListWidget(this);
+    m_entries->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_entries->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_entries->setFrameShape(QFrame::NoFrame);
+    m_entries->setSpacing(4);
+    m_entries->setStyleSheet(
+        QString(R"(
+QListWidget {
+  background-color: rgba(255, 255, 255, 180);
+  border: 1px solid %1;
+  border-radius: 8px;
+  padding: 8px;
+  outline: none;
+}
+QListWidget::item {
+  color: %1;
+  font-family: Quicksand, Segoe UI;
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+QListWidget::item:hover:!selected {
+  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                              stop: 0 %3, stop: 1 %4);
+}
+QListWidget::item:selected {
+  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                              stop: 0 %1, stop: 1 %2);
+  color: white;
+}
+QListWidget::item:selected:!active {
+  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                              stop: 0 %1, stop: 1 %2);
+  color: white;
+}
+)").arg(c_primaryColor.name(), c_secondaryColor.name(),
+        c_primaryLightColor.name(), c_secondaryLightColor.name()));
+    layout->addWidget(m_entries, 1);
+    connect(m_entries, &QListWidget::itemSelectionChanged, this, [this]() {
+      m_restoreSelectedButton->setEnabled(!m_entries->selectedItems().isEmpty());
+    });
+
+    m_emptyLabel = new QLabel(tr("No hidden paths to restore."), this);
+    m_emptyLabel->setAlignment(Qt::AlignCenter);
+    m_emptyLabel->setContentsMargins(8, 8, 8, 8);
+    layout->addWidget(m_emptyLabel);
+
+    auto* buttons = new QHBoxLayout();
+    buttons->setSpacing(8);
+    buttons->addStretch();
+    m_restoreSelectedButton =
+        new Button(tr("Restore selected"), LucideIcons::restore, this);
+    m_restoreAllButton =
+        new Button(tr("Restore all"), LucideIcons::restore, this);
+    auto* closeButton = new Button(tr("Close"), this);
+    buttons->addWidget(m_restoreSelectedButton);
+    buttons->addWidget(m_restoreAllButton);
+    buttons->addWidget(closeButton);
+    layout->addLayout(buttons);
+
+    connect(m_restoreSelectedButton, &Button::clicked, this, [this]() {
+      const auto selectedItems = m_entries->selectedItems();
+      for (const auto* item : selectedItems) {
+        const QString path = item->text();
+        const vfs::Status status = m_whiteouts.remove(path.toStdString());
+        if (status != vfs::Status::Ok) {
+          refreshEntries();
+          reportFailure(path, status);
+          return;
+        }
+      }
+      refreshEntries();
+    });
+    connect(m_restoreAllButton, &Button::clicked, this, [this]() {
+      Dialog::showActionDialog(
+          dialog(), tr("Restore all hidden paths?"),
+          tr("All whiteouts for this mod will be removed."),
+          QString(), Dialog::YesNo, true)
+          .then(this, [this](bool confirmed) {
+            if (!confirmed) return;
+            for (const auto& path : m_whiteouts.entries()) {
+              const vfs::Status status = m_whiteouts.remove(path);
+              if (status != vfs::Status::Ok) {
+                refreshEntries();
+                reportFailure(QString::fromStdString(path), status);
+                return;
+              }
+            }
+            refreshEntries();
+          });
+    });
+    connect(closeButton, &Button::clicked, this, &DialogContent::closeDialog);
+
+    refreshEntries();
+  }
+};
+
 
 ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent), m_router(router) {
   // Set up the layout for the ModInfo screen
@@ -600,6 +752,18 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   });
   contentLayout->addWidget(createShortcutButton);
 
+  auto* whiteoutActions = new QWidget(this);
+  whiteoutActions->setStyleSheet("background: white");
+  layout->addWidget(whiteoutActions);
+  auto* whiteoutActionsLayout = new QHBoxLayout(whiteoutActions);
+  whiteoutActionsLayout->setContentsMargins(0, 4, 0, 4);
+  whiteoutActionsLayout->setAlignment(Qt::AlignLeft);
+  m_restoreWhiteoutsButton =
+      new Button(tr("Restore hidden files"), LucideIcons::restore, whiteoutActions);
+  connect(m_restoreWhiteoutsButton, &Button::clicked, this,
+          &ModInfoScreen::onRestoreWhiteoutsClicked);
+  whiteoutActionsLayout->addWidget(m_restoreWhiteoutsButton);
+
 #ifndef MVC_VFS_AVAILABLE
   {
     auto tooltipText = tr("Playing is currently unsupported on this platform.");
@@ -709,6 +873,28 @@ void ModInfoScreen::onEditButtonClicked() {
   Dialog::showContentDialog(
       getMainWindow(), new EditModDialogContent(m_mod.value(), this),
       Dialog::Options{.size = {520, 520}});
+}
+
+void ModInfoScreen::onRestoreWhiteoutsClicked() {
+  if (!m_mod) return;
+  if (SessionManager::isMounted(m_mod->id)) {
+    Dialog::showActionDialog(
+        getMainWindow(), tr("Mod is mounted"),
+        tr("Unmount this mod before restoring hidden files."),
+        QString(), Dialog::Confirm);
+    return;
+  }
+
+  try {
+    Dialog::showContentDialog(
+        getMainWindow(), new WhiteoutRestoreDialogContent(m_mod->id),
+        Dialog::Options{.size = {720, 520}});
+  } catch (const std::exception& error) {
+    Dialog::showActionDialog(
+        getMainWindow(), tr("Error"),
+        tr("Failed to load hidden files: %1").arg(error.what()),
+        QString(), Dialog::Confirm, true);
+  }
 }
 
 void ModInfoScreen::setMutationWidgetsEnabled(bool enabled) {

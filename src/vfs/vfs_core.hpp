@@ -119,7 +119,11 @@ class WhiteoutStore {
 public:
   explicit WhiteoutStore(std::filesystem::path filePath);
 
+  static std::filesystem::path filePathForStorage(
+      const std::filesystem::path& storagePath, const std::string& modId);
+
   void load();
+  std::vector<std::string> entries() const;
   bool contains(const std::string& path) const;
   Status add(const std::string& path);
   Status remove(const std::string& path);

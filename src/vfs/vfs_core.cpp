@@ -40,6 +40,11 @@ Status statusFromErrorCode(const std::error_code& error) {
 
 WhiteoutStore::WhiteoutStore(fs::path filePath) : filePath(std::move(filePath)) {}
 
+fs::path WhiteoutStore::filePathForStorage(const fs::path& storagePath,
+                                           const std::string& modId) {
+  return storagePath / "session_data" / "delta" / modId / ".whiteouts";
+}
+
 std::string WhiteoutStore::normalizePath(const std::string& path) {
   fs::path normalized = fs::path(path).relative_path().lexically_normal();
   while (!normalized.empty() && normalized.filename().empty()) {
@@ -73,6 +78,13 @@ void WhiteoutStore::load() {
     throw std::system_error(std::make_error_code(std::errc::io_error),
                             "Failed to read whiteout file");
   }
+}
+
+std::vector<std::string> WhiteoutStore::entries() const {
+  std::shared_lock lock(mutex);
+  std::vector<std::string> result(paths.begin(), paths.end());
+  std::sort(result.begin(), result.end());
+  return result;
 }
 
 bool WhiteoutStore::contains(const std::string& path) const {
@@ -145,9 +157,9 @@ public:
     std::error_code error;
     containsRenpyEngine_ = fs::exists(modFolder_ / "lib", error);
     if (error) throw std::system_error(error, "Failed to check mod engine directory");
-    const fs::path dataFolder =
-      fs::path(QSettings().value(GSTK_STORAGE_PATH).toString().toStdString()) /
-      "session_data";
+    const fs::path storagePath =
+      QSettings().value(GSTK_STORAGE_PATH).toString().toStdString();
+    const fs::path dataFolder = storagePath / "session_data";
     deltaFolder_ = dataFolder / "delta" / modId;
     resolver_ = std::make_unique<VFSPathResolver>(
       baseFolder_, modFolder_, deltaFolder_, launcherRoot_, modId,
@@ -155,8 +167,28 @@ public:
     fs::create_directories(
       resolver_->getLayerPath("/", VFSPathResolver::Layer::Delta), error);
     if (error) throw std::system_error(error, "Failed to create mod delta directory");
-    whiteouts_ = std::make_unique<WhiteoutStore>(deltaFolder_ / ".whiteouts");
+    whiteouts_ = std::make_unique<WhiteoutStore>(
+      WhiteoutStore::filePathForStorage(storagePath, modId));
     whiteouts_->load();
+
+    const auto isRegularFile = [](const fs::path& path, const char* message) {
+      std::error_code fileError;
+      const auto status = fs::status(path, fileError);
+      if (fileError == std::errc::no_such_file_or_directory) return false;
+      if (fileError) throw std::system_error(fileError, message);
+      return fs::is_regular_file(status);
+    };
+    const bool hasStandaloneScript =
+      isRegularFile(modFolder_ / "game" / "script.rpy", "Failed to check mod script file");
+    const bool hasBaseScriptArchive =
+      isRegularFile(baseFolder_ / "game" / "scripts.rpa",
+                    "Failed to check base script archive");
+    if (hasStandaloneScript && hasBaseScriptArchive) {
+      const Status status = whiteouts_->add("/game/scripts.rpa");
+      if (status != Status::Ok) {
+        throw std::runtime_error("Failed to hide base script archive for standalone mod script.");
+      }
+    }
   }
 
   Status getMetadata(const std::string& path, Metadata& metadata) const override {

@@ -79,6 +79,7 @@ namespace LucideIcons {
     chevrons_right,
     clock,
     copy,
+    database_backup,
     download,
     file_symlink,
     folder,
@@ -104,9 +105,10 @@ namespace LucideIcons {
     x,
   );
 
+  LI_DefineAlias(check, done, completed, finished, okay, ok, enabled);
+  LI_DefineAlias(database_backup, restore);
   LI_DefineAlias(funnel, filter);
   LI_DefineAlias(rotate_cw_clock, backup);
-  LI_DefineAlias(check, done, completed, finished, okay, ok, enabled);
 };
 
 #endif

@@ -2,6 +2,7 @@
 #include "VFSPathResolverTests.hpp"
 #include "utils/ProfileSettings.hpp"
 #include "vfs/vfs.hpp"
+#include "vfs/vfs_core.hpp"
 #include "consts.hpp"
 #include "utils/macros.h"
 
@@ -136,6 +137,60 @@ void VFSPathResolverTests::readLayersCentralizeLayerPaths() {
            root / "delta/content/game/_launcher_patches/fix.rpy");
   QCOMPARE(patchLayers[2].path, root / "mod/game/_launcher_patches/fix.rpy");
   QCOMPARE(patchLayers[3].path, root / "base/game/_launcher_patches/fix.rpy");
+}
+
+void VFSPathResolverTests::standaloneModScriptHidesBaseArchive() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto root = std::filesystem::path(temp.path().toStdString());
+  const auto base = root / "base";
+  const auto mod = root / "mod";
+  const auto storage = root / "storage";
+  std::filesystem::create_directories(base / "game");
+  std::filesystem::create_directories(mod / "game");
+  std::ofstream(base / "game/scripts.rpa") << "archive";
+  std::ofstream(mod / "game/script.rpy") << "standalone script";
+
+  auto profile = ProfileSettings::getOf("test");
+  profile->setValue(STK_BASEPATH, QString::fromStdString(base.string()));
+  profile->save();
+  QSettings settings;
+  settings.setValue(GSTK_STORAGE_PATH, QString::fromStdString(storage.string()));
+
+  auto core = vfs::createCore(root.string(), "standalone-script-test", mod.string());
+  vfs::Metadata metadata;
+  QCOMPARE(core->getMetadata("/game/scripts.rpa", metadata), vfs::Status::NoSuchEntry);
+
+  std::ifstream whiteouts(storage / "session_data/delta/standalone-script-test/.whiteouts");
+  QVERIFY(whiteouts.is_open());
+  std::string path;
+  QVERIFY(std::getline(whiteouts, path));
+  QCOMPARE(QString::fromStdString(path), "/game/scripts.rpa");
+}
+
+void VFSPathResolverTests::whiteoutStoreListsAndRestoresEntries() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto filePath =
+      std::filesystem::path(temp.path().toStdString()) / ".whiteouts";
+  vfs::WhiteoutStore whiteouts(filePath);
+  QCOMPARE(whiteouts.add("/game/z.rpy"), vfs::Status::Ok);
+  QCOMPARE(whiteouts.add("/game/a.rpy"), vfs::Status::Ok);
+
+  vfs::WhiteoutStore loaded(filePath);
+  loaded.load();
+  const auto entries = loaded.entries();
+  QCOMPARE(entries.size(), std::size_t{2});
+  QCOMPARE(QString::fromStdString(entries[0]), "/game/a.rpy");
+  QCOMPARE(QString::fromStdString(entries[1]), "/game/z.rpy");
+  QCOMPARE(loaded.remove("/game/a.rpy"), vfs::Status::Ok);
+  QCOMPARE(loaded.entries().size(), std::size_t{1});
+  QVERIFY(!loaded.contains("/game/a.rpy"));
+
+  vfs::WhiteoutStore restored(filePath);
+  restored.load();
+  QVERIFY(!restored.contains("/game/a.rpy"));
+  QVERIFY(restored.contains("/game/z.rpy"));
 }
 
 void VFSPathResolverTests::mountAndUnmount() {

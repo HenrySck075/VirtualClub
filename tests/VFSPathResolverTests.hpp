@@ -12,5 +12,7 @@ private slots:
   void enginePathsBypassDelta();
   void launcherPatchOverridesAllLayers();
   void readLayersCentralizeLayerPaths();
+  void standaloneModScriptHidesBaseArchive();
+  void whiteoutStoreListsAndRestoresEntries();
   void mountAndUnmount();
 };

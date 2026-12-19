@@ -24,6 +24,7 @@ private:
   void onOpenModDirClicked();
   void onDeleteButtonClicked();
   void onEditButtonClicked();
+  void onRestoreWhiteoutsClicked();
   void updatePlaytimeLabel();
 
   void setMutationWidgetsEnabled(bool enabled);
@@ -38,6 +39,7 @@ private:
   Button* m_playFromSaveButton = nullptr;
   Button* m_deleteButton = nullptr;
   Button* m_editButton = nullptr;
+  Button* m_restoreWhiteoutsButton = nullptr;
 
   Switch* m_developerModeSwitch = nullptr;
   Switch* m_forceRecompileSwitch = nullptr;
