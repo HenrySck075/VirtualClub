@@ -462,7 +462,7 @@ public:
 
 class WhiteoutRestoreDialogContent : public DialogContent {
   Q_OBJECT
-  vfs::WhiteoutStore m_whiteouts;
+  std::shared_ptr<vfs::WhiteoutStore> m_whiteouts;
   QListWidget* m_entries = nullptr;
   QLabel* m_emptyLabel = nullptr;
   Button* m_restoreSelectedButton = nullptr;
@@ -484,7 +484,7 @@ class WhiteoutRestoreDialogContent : public DialogContent {
 
   void refreshEntries() {
     m_entries->clear();
-    for (const auto& path : m_whiteouts.entries()) {
+    for (const auto& path : m_whiteouts->entries()) {
       m_entries->addItem(QString::fromStdString(path));
     }
     const bool hasEntries = m_entries->count() > 0;
@@ -502,11 +502,12 @@ class WhiteoutRestoreDialogContent : public DialogContent {
 
 public:
   explicit WhiteoutRestoreDialogContent(const std::string& modId)
-      : m_whiteouts(vfs::WhiteoutStore::filePathForStorage(
-            QSettings().value(GSTK_STORAGE_PATH).toString().toStdString(),
-            modId)) {
+      : m_whiteouts(vfs::WhiteoutStore::sharedForPath(
+            vfs::WhiteoutStore::filePathForStorage(
+                QSettings().value(GSTK_STORAGE_PATH).toString().toStdString(),
+                modId))) {
     setWindowTitle(tr("Restore hidden files"));
-    m_whiteouts.load();
+    m_whiteouts->load();
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(24, 20, 24, 20);
@@ -575,7 +576,7 @@ QListWidget::item:selected:!active {
       const auto selectedItems = m_entries->selectedItems();
       for (const auto* item : selectedItems) {
         const QString path = item->text();
-        const vfs::Status status = m_whiteouts.remove(path.toStdString());
+        const vfs::Status status = m_whiteouts->remove(path.toStdString());
         if (status != vfs::Status::Ok) {
           refreshEntries();
           reportFailure(path, status);
@@ -591,8 +592,8 @@ QListWidget::item:selected:!active {
           QString(), Dialog::YesNo, true)
           .then(this, [this](bool confirmed) {
             if (!confirmed) return;
-            for (const auto& path : m_whiteouts.entries()) {
-              const vfs::Status status = m_whiteouts.remove(path);
+            for (const auto& path : m_whiteouts->entries()) {
+              const vfs::Status status = m_whiteouts->remove(path);
               if (status != vfs::Status::Ok) {
                 refreshEntries();
                 reportFailure(QString::fromStdString(path), status);
@@ -877,14 +878,6 @@ void ModInfoScreen::onEditButtonClicked() {
 
 void ModInfoScreen::onRestoreWhiteoutsClicked() {
   if (!m_mod) return;
-  if (SessionManager::isMounted(m_mod->id)) {
-    Dialog::showActionDialog(
-        getMainWindow(), tr("Mod is mounted"),
-        tr("Unmount this mod before restoring hidden files."),
-        QString(), Dialog::Confirm);
-    return;
-  }
-
   try {
     Dialog::showContentDialog(
         getMainWindow(), new WhiteoutRestoreDialogContent(m_mod->id),

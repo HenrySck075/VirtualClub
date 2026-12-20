@@ -193,6 +193,22 @@ void VFSPathResolverTests::whiteoutStoreListsAndRestoresEntries() {
   QVERIFY(restored.contains("/game/z.rpy"));
 }
 
+void VFSPathResolverTests::sharedWhiteoutStoresShareState() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto filePath =
+      std::filesystem::path(temp.path().toStdString()) / ".whiteouts";
+  auto mountedStore = vfs::WhiteoutStore::sharedForPath(filePath);
+  mountedStore->load();
+  auto dialogStore = vfs::WhiteoutStore::sharedForPath(filePath);
+  QCOMPARE(mountedStore.get(), dialogStore.get());
+
+  QCOMPARE(mountedStore->add("/game/hidden.rpy"), vfs::Status::Ok);
+  QVERIFY(dialogStore->contains("/game/hidden.rpy"));
+  QCOMPARE(dialogStore->remove("/game/hidden.rpy"), vfs::Status::Ok);
+  QVERIFY(!mountedStore->contains("/game/hidden.rpy"));
+}
+
 void VFSPathResolverTests::mountAndUnmount() {
 #ifndef MVC_VFS_AVAILABLE
   QSKIP("VFS mounting is not available on this platform.");

@@ -14,5 +14,6 @@ private slots:
   void readLayersCentralizeLayerPaths();
   void standaloneModScriptHidesBaseArchive();
   void whiteoutStoreListsAndRestoresEntries();
+  void sharedWhiteoutStoresShareState();
   void mountAndUnmount();
 };

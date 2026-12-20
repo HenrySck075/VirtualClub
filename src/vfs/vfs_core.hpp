@@ -119,6 +119,8 @@ class WhiteoutStore {
 public:
   explicit WhiteoutStore(std::filesystem::path filePath);
 
+  static std::shared_ptr<WhiteoutStore> sharedForPath(
+      const std::filesystem::path& filePath);
   static std::filesystem::path filePathForStorage(
       const std::filesystem::path& storagePath, const std::string& modId);
 

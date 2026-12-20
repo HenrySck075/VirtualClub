@@ -14,6 +14,7 @@
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 #include <QSettings>
 #include <QStandardPaths>
 #include <utility>
@@ -39,6 +40,30 @@ Status statusFromErrorCode(const std::error_code& error) {
 }
 
 WhiteoutStore::WhiteoutStore(fs::path filePath) : filePath(std::move(filePath)) {}
+
+std::shared_ptr<WhiteoutStore> WhiteoutStore::sharedForPath(
+    const fs::path& filePath) {
+  static std::mutex storesMutex;
+  static std::unordered_map<fs::path, std::weak_ptr<WhiteoutStore>> stores;
+
+  const fs::path normalizedPath = filePath.lexically_normal();
+  std::lock_guard lock(storesMutex);
+  if (const auto it = stores.find(normalizedPath); it != stores.end()) {
+    if (auto store = it->second.lock()) return store;
+  }
+
+  for (auto it = stores.begin(); it != stores.end();) {
+    if (it->second.expired()) {
+      it = stores.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  auto store = std::make_shared<WhiteoutStore>(normalizedPath);
+  stores[normalizedPath] = store;
+  return store;
+}
 
 fs::path WhiteoutStore::filePathForStorage(const fs::path& storagePath,
                                            const std::string& modId) {
@@ -167,7 +192,7 @@ public:
     fs::create_directories(
       resolver_->getLayerPath("/", VFSPathResolver::Layer::Delta), error);
     if (error) throw std::system_error(error, "Failed to create mod delta directory");
-    whiteouts_ = std::make_unique<WhiteoutStore>(
+    whiteouts_ = WhiteoutStore::sharedForPath(
       WhiteoutStore::filePathForStorage(storagePath, modId));
     whiteouts_->load();
 
@@ -679,7 +704,7 @@ private:
   fs::path modFolder_;
   fs::path deltaFolder_;
   bool containsRenpyEngine_ = false;
-  std::unique_ptr<WhiteoutStore> whiteouts_;
+  std::shared_ptr<WhiteoutStore> whiteouts_;
   std::unique_ptr<VFSPathResolver> resolver_;
   struct OpenHandle {
     HandleContext context;
