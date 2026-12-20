@@ -726,18 +726,6 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
           &ModInfoScreen::onEditButtonClicked);
   contentLayout->addWidget(m_editButton);
 
-  auto openMountDirButton = new Button(tr("Open virtual folder"),LucideIcons::folder_open_dot);
-  connect(openMountDirButton, &Button::clicked, this, [this](){
-    if (m_mod.has_value()) {
-      SessionManager::mount(m_mod.value());
-      auto path = SessionManager::mountPathOf(m_mod->id);
-      // open the directory
-      QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-    }
-  });
-  openMountDirButton->setToolTip("Open the mod's mount directory (where the mod is mounted to be used by Ren'Py)");
-  contentLayout->addWidget(openMountDirButton);
-
   auto createShortcutButton = new Button(tr("Create shortcut"), LucideIcons::file_symlink);
   connect(createShortcutButton, &Button::clicked, this, [this](){
     if (m_mod.has_value()) {
@@ -753,17 +741,30 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   });
   contentLayout->addWidget(createShortcutButton);
 
-  auto* whiteoutActions = new QWidget(this);
-  whiteoutActions->setStyleSheet("background: white");
-  layout->addWidget(whiteoutActions);
-  auto* whiteoutActionsLayout = new QHBoxLayout(whiteoutActions);
-  whiteoutActionsLayout->setContentsMargins(0, 4, 0, 4);
-  whiteoutActionsLayout->setAlignment(Qt::AlignLeft);
+  auto* vfsActions = new QWidget(this);
+  vfsActions->setStyleSheet("background: white");
+  layout->addWidget(vfsActions);
+  auto* vfsActionsLayout = new QHBoxLayout(vfsActions);
+  vfsActionsLayout->setContentsMargins(4, 4, 4, 4);
+  vfsActionsLayout->setAlignment(Qt::AlignLeft);
+
+  auto openMountDirButton = new Button(tr("Open virtual folder"),LucideIcons::folder_open_dot);
+  connect(openMountDirButton, &Button::clicked, this, [this](){
+    if (m_mod.has_value()) {
+      SessionManager::mount(m_mod.value());
+      auto path = SessionManager::mountPathOf(m_mod->id);
+      // open the directory
+      QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    }
+  });
+  openMountDirButton->setToolTip("Open the mod's mount directory (where the mod is mounted to be used by Ren'Py)");
+  vfsActionsLayout->addWidget(openMountDirButton);
+
   m_restoreWhiteoutsButton =
-      new Button(tr("Restore hidden files"), LucideIcons::restore, whiteoutActions);
+      new Button(tr("Restore hidden files"), LucideIcons::restore, vfsActions);
   connect(m_restoreWhiteoutsButton, &Button::clicked, this,
           &ModInfoScreen::onRestoreWhiteoutsClicked);
-  whiteoutActionsLayout->addWidget(m_restoreWhiteoutsButton);
+  vfsActionsLayout->addWidget(m_restoreWhiteoutsButton);
 
 #ifndef MVC_VFS_AVAILABLE
   {

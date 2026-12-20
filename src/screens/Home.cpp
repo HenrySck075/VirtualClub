@@ -152,7 +152,7 @@ HomeScreen::HomeScreen(Router* router, QWidget* parent)
     contentLayout->addWidget(label);
   }
   m_cards = new QWidget(content);
-  m_cards->setFixedHeight(170);
+  //m_cards->setFixedHeight(170);
   m_cardsLayout = new FlowLayout(m_cards);
   m_cardsLayout->setContentsMargins(0, 4, 0, 4);
   m_cardsLayout->setSpacing(12);
