@@ -421,7 +421,11 @@ void OverlayWidget::mouseReleaseEvent(QMouseEvent* event) {
 Dialog::Dialog(QWidget* content,
               QWidget* parent,
               Options options)
+#ifdef Q_OS_WIN
+  : QDialog(parent, Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint),
+#else
   : QDialog(parent, Qt::FramelessWindowHint),
+#endif
     m_noBlock(options.noBlock),
     m_openSfx(this)
 {
@@ -464,16 +468,16 @@ Dialog::Dialog(QWidget* content,
   titleBar->installEventFilter(this);
   titleBar->setFixedHeight(TITLE_BAR_HEIGHT);
   titleBar->setStyleSheet("background: white;");
-  QHBoxLayout* titleLayout = new QHBoxLayout(titleBar);
-  titleLayout->setContentsMargins(15, 0, 15, 0);
+  m_titleLayout = new QHBoxLayout(titleBar);
+  m_titleLayout->setContentsMargins(15, 0, 15, 0);
 
   QLabel* titleLabel = new QLabel(title, titleBar);
   titleLabel->setFont(QFont("Quicksand", 11, QFont::ExtraBold));
   titleLabel->setStyleSheet("color: rgb(137, 35, 137); background: transparent;");
-  titleLayout->addWidget(titleLabel);
+  m_titleLayout->addWidget(titleLabel);
   connect(this, &QWidget::windowTitleChanged, titleLabel, &QLabel::setText);
 
-  titleLayout->addStretch(1);
+  m_titleLayout->addStretch(1);
 
   m_closeButton = new QLabel(titleBar);
   m_closeButton->setPixmap(LucideIcons::x.pixmap({16, 16}, c_primaryColor));
@@ -483,8 +487,12 @@ Dialog::Dialog(QWidget* content,
       this->close();
   });
   m_closeButton->installEventFilter(eventFilter);
-  titleLayout->addWidget(m_closeButton);
+  m_titleLayout->addWidget(m_closeButton);
+#ifdef Q_OS_WIN
+  m_closeButton->hide();
+#else
   m_closeButton->setVisible(m_allowClosing);
+#endif
 
   mainLayout->addWidget(titleBar);
 
@@ -692,6 +700,19 @@ void Dialog::paintEvent(QPaintEvent* /*event*/) {
 
 void Dialog::showEvent(QShowEvent* event) {
   QDialog::showEvent(event);
+#ifdef Q_OS_WIN
+  if (QWindow* handle = windowHandle()) {
+    const auto updateTitleBarMargins = [this](const QMargins& safeAreaMargins) {
+      m_titleLayout->setContentsMargins(15 + safeAreaMargins.left(), 0,
+                                        15 + safeAreaMargins.right(), 0);
+    };
+    updateTitleBarMargins(handle->safeAreaMargins());
+    if (!m_safeAreaMarginsConnected) {
+      connect(handle, &QWindow::safeAreaMarginsChanged, this, updateTitleBarMargins);
+      m_safeAreaMarginsConnected = true;
+    }
+  }
+#endif
   if (!m_noBlock) centerOnParentOrScreen();
   m_openSfx.play();
 }
@@ -740,9 +761,11 @@ bool Dialog::allowClosing() const {
 
 void Dialog::setAllowClosing(bool allowClosing) {
   m_allowClosing = allowClosing;
+#ifndef Q_OS_WIN
   if (m_closeButton) {
     m_closeButton->setVisible(allowClosing);
   }
+#endif
 }
 
 void Dialog::setCloseButtonVisible(bool visible) {

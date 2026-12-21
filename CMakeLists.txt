@@ -188,7 +188,7 @@ include(FetchContent)
 
 set(PEPARSE_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(PEPARSE_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
-if(NOT (CMAKE_CROSSCOMPILING AND MINGW))
+if(NOT WIN32)
   FetchContent_Declare(
     pe-parse
     GIT_REPOSITORY https://github.com/trailofbits/pe-parse.git
@@ -247,7 +247,7 @@ set(LEXBOR_BUILD_STATIC OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     lexbor
     GIT_REPOSITORY https://github.com/lexbor/lexbor.git
-    GIT_TAG        25369c891f475fa7383d905e45a0ed6a96271617
+    GIT_TAG        v3.0.0
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(lexbor)
@@ -269,11 +269,12 @@ target_link_libraries(
   LibArchive::LibArchive
 )
 if(WIN32)
-  target_link_libraries(${PROJECT_NAME} PRIVATE Shell32)
   if(MINGW)
     target_link_libraries(${PROJECT_NAME} PRIVATE advapi32)
+    target_link_libraries(${PROJECT_NAME} PRIVATE shell32)
   else()
     target_link_libraries(${PROJECT_NAME} PRIVATE Advapi32)
+    target_link_libraries(${PROJECT_NAME} PRIVATE Shell32)
   endif()
 endif()
 

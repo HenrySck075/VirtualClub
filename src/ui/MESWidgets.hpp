@@ -195,6 +195,10 @@ private:
 
     DialogContent* m_content = nullptr;
     QLabel* m_closeButton = nullptr;
+    QHBoxLayout* m_titleLayout = nullptr;
+#ifdef Q_OS_WIN
+    bool m_safeAreaMarginsConnected = false;
+#endif
     bool m_allowClosing = true;
 
     QVariantAnimation* m_closeAnimation = nullptr; 

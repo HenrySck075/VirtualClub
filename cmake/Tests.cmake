@@ -82,8 +82,10 @@ endif()
     pybind11::embed yaml-cpp::yaml-cpp LibArchive::LibArchive
     nlohmann_json::nlohmann_json
     # you forgot to include it here pal
-    pe-parse::pe-parse
   )
+  if(NOT WIN32)
+    target_link_libraries(VirtualClub-Tests PRIVATE pe-parse::pe-parse)
+  endif()
   if(WIN32)
     if(MINGW)
       target_link_libraries(VirtualClub-Tests PRIVATE advapi32)
