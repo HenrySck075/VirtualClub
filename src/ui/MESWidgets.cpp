@@ -966,6 +966,6 @@ void Switch::paintEvent(QPaintEvent* /*event*/)
     donutPath.addEllipse(innerCircleRect);
 
     painter.setPen(Qt::NoPen);
-    painter.setBrush(isEnabled() ? c_secondaryColor : c_disabledColor);
+    painter.setBrush(isEnabled() ? (isChecked() ? c_secondaryColor : c_primaryColor) : c_disabledColor);
     painter.drawPath(donutPath);
 }

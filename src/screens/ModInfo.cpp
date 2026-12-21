@@ -760,11 +760,13 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   openMountDirButton->setToolTip("Open the mod's mount directory (where the mod is mounted to be used by Ren'Py)");
   vfsActionsLayout->addWidget(openMountDirButton);
 
+#ifdef MVC_VFS_AVAILABLE
   m_restoreWhiteoutsButton =
       new Button(tr("Restore hidden files"), LucideIcons::restore, vfsActions);
   connect(m_restoreWhiteoutsButton, &Button::clicked, this,
           &ModInfoScreen::onRestoreWhiteoutsClicked);
   vfsActionsLayout->addWidget(m_restoreWhiteoutsButton);
+#endif
 
 #ifndef MVC_VFS_AVAILABLE
   {
