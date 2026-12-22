@@ -81,6 +81,7 @@ namespace LucideIcons {
     copy,
     database_backup,
     download,
+    eject,
     file_symlink,
     folder,
     folder_open_dot,

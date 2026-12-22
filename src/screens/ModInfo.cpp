@@ -588,7 +588,7 @@ QListWidget::item:selected:!active {
     connect(m_restoreAllButton, &Button::clicked, this, [this]() {
       Dialog::showActionDialog(
           dialog(), tr("Restore all hidden paths?"),
-          tr("All whiteouts for this mod will be removed."),
+          tr("Restore all hidden paths?"),
           QString(), Dialog::YesNo, true)
           .then(this, [this](bool confirmed) {
             if (!confirmed) return;
@@ -741,6 +741,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   });
   contentLayout->addWidget(createShortcutButton);
 
+#ifdef MVC_VFS_AVAILABLE
   auto* vfsActions = new QWidget(this);
   vfsActions->setStyleSheet("background: white");
   layout->addWidget(vfsActions);
@@ -752,6 +753,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   connect(openMountDirButton, &Button::clicked, this, [this](){
     if (m_mod.has_value()) {
       SessionManager::mount(m_mod.value());
+      m_unmountButton->setEnabled(true);
       auto path = SessionManager::mountPathOf(m_mod->id);
       // open the directory
       QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -760,12 +762,28 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   openMountDirButton->setToolTip("Open the mod's mount directory (where the mod is mounted to be used by Ren'Py)");
   vfsActionsLayout->addWidget(openMountDirButton);
 
-#ifdef MVC_VFS_AVAILABLE
   m_restoreWhiteoutsButton =
       new Button(tr("Restore hidden files"), LucideIcons::restore, vfsActions);
   connect(m_restoreWhiteoutsButton, &Button::clicked, this,
           &ModInfoScreen::onRestoreWhiteoutsClicked);
   vfsActionsLayout->addWidget(m_restoreWhiteoutsButton);
+
+  m_unmountButton = new Button(tr("Remove folder"), LucideIcons::eject, vfsActions);
+  connect(m_unmountButton, &Button::clicked, this, [this]() {
+    if (m_mod.has_value() && SessionManager::isMounted(m_mod->id)) {
+      Dialog::showActionDialog(
+          getMainWindow(), tr("Remove virtual folder?"),
+          tr("Are you sure you want to remove the virtual folder for this mod?"),
+          tr("Save all the changes in any programs accessing files in this folder before proceeding."),
+          Dialog::YesNo, true)
+          .then(this, [this](bool confirmed) {
+            if (!confirmed)
+              return;
+            SessionManager::unmount(m_mod.value());
+            m_unmountButton->setEnabled(false);
+          });
+    }
+  });
 #endif
 
 #ifndef MVC_VFS_AVAILABLE
@@ -838,10 +856,11 @@ void ModInfoScreen::play(const QString& saveId) {
     QPointer<ModInfoScreen> screen(this);
     try {
       SessionManager::launch(m_mod.value(), [screen, currentMod](){
+      m_unmountButton->setEnabled(true);
       if (!screen || !screen->m_mod.has_value() ||
           currentMod != screen->m_mod.value()) return;
         screen->setMutationWidgetsEnabled(false);
-        screen->setWindowTitle(QString::fromStdString(currentMod.name)+" [Playing]");
+        screen->setWindowTitle(QString::fromStdString(currentMod.name)+" "+tr("[Playing]"));
       }, [screen,currentMod](){
         if (!screen || !screen->m_mod.has_value() ||
             currentMod != screen->m_mod.value()) return;
