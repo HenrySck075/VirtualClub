@@ -7,6 +7,7 @@
 #include <iterator>
 #include <limits>
 #include <QStandardPaths>
+#include <QUuid>
 #include <qsettings.h>
 #include <stdexcept>
 #include <utility>
@@ -68,6 +69,34 @@ ModsIndex::ModsIndex(const QString &path)
                        std::make_move_iterator(m_modsList.end()));
     m_modsList = std::move(orderedMods);
   }
+
+  std::vector<std::string> assignedModIds;
+  for (const auto& folderVariant : m_store->value(STK_MOD_FOLDERS).toList()) {
+    const auto folderMap = folderVariant.toMap();
+    ModFolder folder{
+        folderMap.value("id").toString().toStdString(),
+        folderMap.value("name").toString().trimmed().toStdString(),
+        {}};
+    for (const auto& modIdValue : folderMap.value("modIds").toList()) {
+      const auto modId = modIdValue.toString().toStdString();
+      const bool exists = std::any_of(
+          m_modsList.begin(), m_modsList.end(),
+          [&modId](const Mod& mod) { return mod.id == modId; });
+      if (exists &&
+          std::find(assignedModIds.begin(), assignedModIds.end(), modId) ==
+              assignedModIds.end()) {
+        folder.modIds.push_back(modId);
+        assignedModIds.push_back(modId);
+      }
+    }
+    if (!folder.modIds.empty()) {
+      if (folder.id.empty())
+        folder.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+      if (folder.name.empty())
+        folder.name = "Folder";
+      m_modFolders.push_back(std::move(folder));
+    }
+  }
   
 }
 
@@ -85,6 +114,44 @@ std::shared_ptr<ModsIndex> ModsIndex::get() {
 const std::vector<ModsIndex::Mod>& ModsIndex::getMods() {
   
   return m_modsList;
+}
+
+const std::vector<ModsIndex::ModFolder>& ModsIndex::getModFolders() const {
+  return m_modFolders;
+}
+
+bool ModsIndex::createModFolder(const std::string& name,
+                                const std::vector<std::string>& modIds) {
+  const auto folderName = QString::fromStdString(name).trimmed();
+  if (folderName.isEmpty() || modIds.size() < 2)
+    return false;
+
+  std::vector<std::string> uniqueIds;
+  for (const auto& modId : modIds) {
+    const bool exists = std::any_of(
+        m_modsList.begin(), m_modsList.end(),
+        [&modId](const Mod& mod) { return mod.id == modId; });
+    const bool alreadyAssigned = std::any_of(
+        m_modFolders.begin(), m_modFolders.end(),
+        [&modId](const ModFolder& folder) {
+          return std::find(folder.modIds.begin(), folder.modIds.end(), modId) !=
+                 folder.modIds.end();
+        });
+    if (!exists || alreadyAssigned ||
+        std::find(uniqueIds.begin(), uniqueIds.end(), modId) != uniqueIds.end()) {
+      return false;
+    }
+    uniqueIds.push_back(modId);
+  }
+
+  m_modFolders.push_back(
+      {QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString(),
+       folderName.toStdString(), std::move(uniqueIds)});
+  if (saveToStore())
+    return true;
+
+  m_modFolders.pop_back();
+  return false;
 }
 
 bool ModsIndex::moveMod(const std::string& modId, std::size_t newIndex) {
@@ -133,6 +200,19 @@ bool ModsIndex::saveToStore() {
   for (const auto& mod : m_modsList)
     savedOrder.append(QString::fromStdString(mod.id));
   m_store->setValue(STK_MODS_ORDER, savedOrder);
+
+  QVariantList savedFolders;
+  for (const auto& folder : m_modFolders) {
+    QVariantMap folderMap;
+    folderMap["id"] = QString::fromStdString(folder.id);
+    folderMap["name"] = QString::fromStdString(folder.name);
+    QVariantList modIds;
+    for (const auto& modId : folder.modIds)
+      modIds.append(QString::fromStdString(modId));
+    folderMap["modIds"] = modIds;
+    savedFolders.append(folderMap);
+  }
+  m_store->setValue(STK_MOD_FOLDERS, savedFolders);
   return m_store->save();
 }
 
@@ -458,6 +538,12 @@ void ModsIndex::removeMod(Mod& mod) {
   }
   m_modsList.erase(i);
   removeModFromRecentlyPlayed(modId);
+  for (auto& folder : m_modFolders) {
+    std::erase(folder.modIds, modId);
+  }
+  std::erase_if(m_modFolders, [](const ModFolder& folder) {
+    return folder.modIds.empty();
+  });
 
   // delete the icons
   auto iconsDir = std::filesystem::path(
@@ -488,6 +574,8 @@ void ModsIndex::removeMod(Mod& mod) {
     }
   }
 
+  if (!saveToStore())
+    qWarning() << "ModsIndex::removeMod: could not save mod list and folders";
   emit modRemoved(QString::fromStdString(modId));
 }
 

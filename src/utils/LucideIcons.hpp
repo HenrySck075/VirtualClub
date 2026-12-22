@@ -86,6 +86,7 @@ namespace LucideIcons {
     folder,
     folder_open_dot,
     folder_pen,
+    folder_plus,
     funnel,
     globe,
     house,

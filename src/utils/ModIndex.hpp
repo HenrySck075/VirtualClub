@@ -32,9 +32,16 @@ public:
     bool operator==(const Mod& other) const = default;
   };
 
+  struct ModFolder {
+    std::string id;
+    std::string name;
+    std::vector<std::string> modIds;
+  };
+
 private:
   std::shared_ptr<YamlSettings> m_store;
   std::vector<Mod> m_modsList;
+  std::vector<ModFolder> m_modFolders;
   bool saveToStore();
 
 public:
@@ -56,6 +63,9 @@ signals:
 
 public:
   const std::vector<Mod>& getMods();
+  const std::vector<ModFolder>& getModFolders() const;
+  bool createModFolder(const std::string& name,
+                       const std::vector<std::string>& modIds);
   bool moveMod(const std::string& modId, std::size_t newIndex);
   // Install a mod from a directory.
   Mod installMod(std::filesystem::path path, const std::string& onlineId = {});

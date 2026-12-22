@@ -92,6 +92,51 @@ void ModIndexTests::reordersAndPersistsMods() {
   QCOMPARE(QString::fromStdString(reloaded.getMods()[2].id), "beta");
 }
 
+void ModIndexTests::createsAndPersistsModFolders() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString storePath = QString("%1/store.yaml").arg(temp.path());
+
+  {
+    YamlSettings seed(storePath);
+    QMap<QString, QVariant> mods;
+    for (const auto& id : {"alpha", "beta", "gamma"}) {
+      QVariantMap mod;
+      mod["name"] = id;
+      mod["path"] = "/tmp/shared-mod-folder-test";
+      mods[id] = mod;
+    }
+    seed.setValue("mods", mods);
+    QVERIFY(seed.save());
+  }
+
+  {
+    ModsIndex index(storePath);
+    QVERIFY(index.createModFolder("Favorites", {"alpha", "beta"}));
+    QCOMPARE(index.getModFolders().size(), 1u);
+    QCOMPARE(index.getModFolders()[0].name, std::string("Favorites"));
+    QCOMPARE(index.getModFolders()[0].modIds.size(), 2u);
+    QVERIFY(!index.createModFolder("Overlapping", {"beta", "gamma"}));
+  }
+
+  {
+    ModsIndex reloaded(storePath);
+    QCOMPARE(reloaded.getModFolders().size(), 1u);
+    QCOMPARE(reloaded.getModFolders()[0].modIds[0], std::string("alpha"));
+    QCOMPARE(reloaded.getModFolders()[0].modIds[1], std::string("beta"));
+
+    auto removedMod = reloaded.getModByID("alpha");
+    reloaded.removeMod(removedMod);
+    QCOMPARE(reloaded.getModFolders().size(), 1u);
+    QCOMPARE(reloaded.getModFolders()[0].modIds.size(), 1u);
+    QCOMPARE(reloaded.getModFolders()[0].modIds[0], std::string("beta"));
+  }
+
+  ModsIndex afterRemoval(storePath);
+  QCOMPARE(afterRemoval.getModFolders().size(), 1u);
+  QCOMPARE(afterRemoval.getModFolders()[0].modIds[0], std::string("beta"));
+}
+
 void ModIndexTests::updatesAndRemovesMods() {
   QTemporaryDir temp;
   QVERIFY(temp.isValid());

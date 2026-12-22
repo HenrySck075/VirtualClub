@@ -9,7 +9,8 @@
 #include "../utils/FlowLayout.hpp"
 #include <QSoundEffect>
 
-class DesktopIconWidget;
+class ModIconWidget;
+class QMenu;
 class ModsScreen : public QWidget {
   Q_OBJECT
   QWidget* m_listContent = nullptr;
@@ -21,6 +22,7 @@ class ModsScreen : public QWidget {
   QWidget* m_headerContent = nullptr;
   QWidget* m_headerContentMultiselect = nullptr;
   QLabel* m_modsCountLabel = nullptr;
+  QWidget* m_createFolderButton = nullptr;
 
   Router* m_router = nullptr;
 
@@ -30,7 +32,15 @@ public:
 private:
   void addModItem(ModsIndex::Mod mod);
   void removeModItem(QString modId);
-  void deselectOtherItems(DesktopIconWidget* selectedItem);
+  void rebuildModItems();
+  ModIconWidget* createModIcon(const ModsIndex::Mod& mod, QWidget* parent,
+                               QMenu* folderMenu = nullptr);
+  void createFolderFromSelection();
+  void showFolderPopup(const ModsIndex::ModFolder& folder,
+                       ModIconWidget* folderIcon);
+  void handleModMoveRequest(const QString& modId, const QString& targetModId,
+                            bool insertAfter);
+  void deselectOtherItems(ModIconWidget* selectedItem);
   void openModInfo(const ModsIndex::Mod& mod);
 
   void updateModsListDisplay();
