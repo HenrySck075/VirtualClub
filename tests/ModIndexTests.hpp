@@ -7,6 +7,7 @@ class ModIndexTests : public QObject {
 
 private slots:
   void deserializesAndPersistsMods();
+  void reordersAndPersistsMods();
   void updatesAndRemovesMods();
   void recentlyPlayedIsUniqueAndLimited();
 };

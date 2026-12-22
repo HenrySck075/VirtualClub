@@ -15,9 +15,14 @@
 #include "../consts.hpp"
 
 #include <QWidget>
+#include <QApplication>
 #include <QPixmap>
 #include <QString>
 #include <QMouseEvent>
+#include <QDrag>
+#include <QMimeData>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QFileDialog>
@@ -79,6 +84,7 @@ public:
 
     // Windows icons are typically fixed in size inside a grid
     setFixedSize(80, 90);
+    setAcceptDrops(true);
 
     setToolTip(label);
   }
@@ -93,6 +99,12 @@ public:
   }
 
   QString label() const { return m_label; }
+  void updateModDisplay(const QPixmap& icon, const QString& label) {
+    m_icon = icon;
+    m_label = label;
+    setToolTip(label);
+    update();
+  }
 signals:
   void clicked();
   void doubleClicked();
@@ -221,6 +233,7 @@ protected:
   }
   void mousePressEvent(QMouseEvent *event) override {
     if (event->button() == Qt::LeftButton) {
+      m_dragStartPosition = event->position().toPoint();
       setSelected(true); // Toggle selection state for demonstration
       // TODO: by default, not using shift deselects other selected icons
       if (!event->modifiers().testFlag(Qt::ShiftModifier)) {
@@ -236,6 +249,92 @@ protected:
     }
     QWidget::mousePressEvent(event);
   }
+  void mouseMoveEvent(QMouseEvent *event) override {
+    if (!(event->buttons() & Qt::LeftButton) ||
+        (event->position().toPoint() - m_dragStartPosition).manhattanLength() <
+            QApplication::startDragDistance()) {
+      QWidget::mouseMoveEvent(event);
+      return;
+    }
+
+    const QString modId = property("modId").toString();
+    if (modId.isEmpty()) {
+      QWidget::mouseMoveEvent(event);
+      return;
+    }
+
+    auto *drag = new QDrag(this);
+    auto *mimeData = new QMimeData();
+    mimeData->setText(modId);
+    drag->setMimeData(mimeData);
+    drag->setPixmap(grab());
+    drag->setHotSpot(event->position().toPoint());
+    drag->exec(Qt::MoveAction);
+    event->accept();
+  }
+  void dragEnterEvent(QDragEnterEvent *event) override {
+    auto *sourceWidget = qobject_cast<QWidget *>(event->source());
+    if (sourceWidget && sourceWidget != this &&
+        sourceWidget->parentWidget() == parentWidget() &&
+        event->mimeData()->hasText()) {
+      event->acceptProposedAction();
+      return;
+    }
+    event->ignore();
+  }
+  void dropEvent(QDropEvent *event) override {
+    auto *flowLayout = parentWidget()
+                           ? dynamic_cast<FlowLayout *>(parentWidget()->layout())
+                           : nullptr;
+    if (!flowLayout || !event->mimeData()->hasText()) {
+      event->ignore();
+      return;
+    }
+
+    int sourceIndex = -1;
+    int targetIndex = -1;
+    for (int i = 0; i < flowLayout->count(); ++i) {
+      auto *item = flowLayout->itemAt(i);
+      auto *widget = item ? item->widget() : nullptr;
+      if (!widget)
+        continue;
+      const auto itemModId = widget->property("modId").toString();
+      if (itemModId == event->mimeData()->text())
+        sourceIndex = i;
+      if (widget == this)
+        targetIndex = i;
+    }
+
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex == targetIndex) {
+      event->ignore();
+      return;
+    }
+
+    const bool insertAfter = event->position().x() >= width() / 2;
+    int destinationIndex = targetIndex + (insertAfter ? 1 : 0);
+    if (sourceIndex < destinationIndex)
+      --destinationIndex;
+
+    auto *sourceItem = flowLayout->takeAt(sourceIndex);
+    auto *sourceWidget = sourceItem->widget();
+    delete sourceItem;
+    flowLayout->insertWidget(destinationIndex, sourceWidget);
+
+    flowLayout->invalidate();
+    parentWidget()->updateGeometry();
+    event->setDropAction(Qt::MoveAction);
+    event->accept();
+
+    const auto modId = event->mimeData()->text().toStdString();
+    if (!ModsIndex::get()->moveMod(
+            modId, static_cast<std::size_t>(destinationIndex))) {
+      Dialog::showActionDialog(
+          getMainWindow(), tr("Could not save mod order"),
+          tr("The mod order was changed for this session, but could not be "
+             "saved."),
+          "", Dialog::DialogType::Confirm);
+    }
+  }
   void mouseDoubleClickEvent(QMouseEvent *event) override {
     if (event->button() == Qt::LeftButton) {
       emit doubleClicked();
@@ -250,6 +349,7 @@ private:
   QString m_label;
   bool m_isHovered = false;
   bool m_isSelected = false;
+  QPoint m_dragStartPosition;
 
   // putting this here for now
   const bool m_doubleClickToOpen = true;
@@ -407,8 +507,16 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
           this, &ModsScreen::removeModItem);
   connect(ModsIndex::get().get(), &ModsIndex::modUpdated,
           this, [this](ModsIndex::Mod mod) {
-    removeModItem(QString::fromStdString(mod.id));
-    addModItem(mod);
+    const auto modId = QString::fromStdString(mod.id);
+    auto* widget = findChildWidgetBy(m_contentLayout, [&modId](QWidget* w) {
+      return w->property("modId").toString() == modId;
+    });
+    if (auto* icon = qobject_cast<DesktopIconWidget*>(widget)) {
+      icon->updateModDisplay(QPixmap(mod.getIconPath().c_str()),
+                             QString::fromStdString(mod.name));
+    } else {
+      addModItem(mod);
+    }
   });
 
   updateModsListDisplay();

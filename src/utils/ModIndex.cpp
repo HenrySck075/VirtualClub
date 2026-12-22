@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <QStandardPaths>
 #include <qsettings.h>
@@ -48,6 +49,25 @@ ModsIndex::ModsIndex(const QString &path)
     };
     m_modsList.push_back(mod);
   }
+
+  const auto savedOrder = m_store->value(STK_MODS_ORDER).toList();
+  if (!savedOrder.isEmpty()) {
+    std::vector<Mod> orderedMods;
+    orderedMods.reserve(m_modsList.size());
+    for (const auto& idValue : savedOrder) {
+      const auto id = idValue.toString().toStdString();
+      auto modIt = std::find_if(m_modsList.begin(), m_modsList.end(),
+                                [&id](const Mod& mod) { return mod.id == id; });
+      if (modIt != m_modsList.end()) {
+        orderedMods.push_back(std::move(*modIt));
+        m_modsList.erase(modIt);
+      }
+    }
+    orderedMods.insert(orderedMods.end(),
+                       std::make_move_iterator(m_modsList.begin()),
+                       std::make_move_iterator(m_modsList.end()));
+    m_modsList = std::move(orderedMods);
+  }
   
 }
 
@@ -67,6 +87,55 @@ const std::vector<ModsIndex::Mod>& ModsIndex::getMods() {
   return m_modsList;
 }
 
+bool ModsIndex::moveMod(const std::string& modId, std::size_t newIndex) {
+  if (newIndex >= m_modsList.size()) {
+    qWarning() << "ModsIndex::moveMod: invalid destination index" << newIndex;
+    return false;
+  }
+
+  auto modIt = std::find_if(m_modsList.begin(), m_modsList.end(),
+                            [&modId](const Mod& mod) { return mod.id == modId; });
+  if (modIt == m_modsList.end()) {
+    qWarning() << "ModsIndex::moveMod: unknown mod ID"
+               << QString::fromStdString(modId);
+    return false;
+  }
+
+  const auto currentIndex = static_cast<std::size_t>(
+      std::distance(m_modsList.begin(), modIt));
+  if (currentIndex == newIndex)
+    return true;
+
+  Mod mod = std::move(*modIt);
+  m_modsList.erase(modIt);
+  m_modsList.insert(m_modsList.begin() + static_cast<std::ptrdiff_t>(newIndex),
+                    std::move(mod));
+  return saveToStore();
+}
+
+bool ModsIndex::saveToStore() {
+  QMap<QString, QVariant> mods;
+  for (const auto& mod : m_modsList) {
+    QVariantMap modMap;
+
+    modMap["name"] = QString::fromStdString(mod.name);
+    modMap["version"] = QString::fromStdString(mod.version);
+    modMap["buildId"] = QString::fromStdString(mod.buildId);
+    modMap["path"] = QString::fromStdString(mod.modPath);
+    modMap["enableDeveloper"] = mod.enableDeveloper;
+    modMap["forceRecompile"] = mod.forceRecompile;
+    modMap["onlineId"] = QString::fromStdString(mod.onlineId);
+    mods[QString::fromStdString(mod.id)] = modMap;
+  }
+  m_store->setValue("mods", mods);
+
+  QVariantList savedOrder;
+  for (const auto& mod : m_modsList)
+    savedOrder.append(QString::fromStdString(mod.id));
+  m_store->setValue(STK_MODS_ORDER, savedOrder);
+  return m_store->save();
+}
+
 const ModsIndex::Mod& ModsIndex::getModByID(std::string id) {
   
   auto it = std::find_if(m_modsList.begin(), m_modsList.end(), [&id](const Mod& mod) {
@@ -84,25 +153,7 @@ const ModsIndex::Mod& ModsIndex::getModByID(std::string id) {
 }
 
 
-ModsIndex::~ModsIndex() { 
-  
-  QMap<QString, QVariant> mods;
-  for (const auto& mod : m_modsList) {
-    QVariantMap modMap;
-    
-    modMap["name"] = QString::fromStdString(mod.name);
-    modMap["version"] = QString::fromStdString(mod.version);
-    modMap["buildId"] = QString::fromStdString(mod.buildId);
-    modMap["path"] = QString::fromStdString(mod.modPath);
-    modMap["enableDeveloper"] = mod.enableDeveloper;
-    modMap["forceRecompile"] = mod.forceRecompile;
-    modMap["onlineId"] = QString::fromStdString(mod.onlineId);
-    mods[QString::fromStdString(mod.id)] = modMap;
-  }
-
-  m_store->setValue("mods", mods);
-  
-}
+ModsIndex::~ModsIndex() { saveToStore(); }
 
 void writeIcons(std::string id, const unsigned char* buffer, int len) {
   qDebug() << "ModsIndex: decoding icon for mod" << QString::fromStdString(id)

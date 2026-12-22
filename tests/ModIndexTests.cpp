@@ -56,6 +56,42 @@ void ModIndexTests::deserializesAndPersistsMods() {
   QVERIFY_THROWS_EXCEPTION(std::runtime_error, index.getModByID("test-id"));
 }
 
+void ModIndexTests::reordersAndPersistsMods() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString storePath = QString("%1/store.yaml").arg(temp.path());
+
+  {
+    YamlSettings seed(storePath);
+    QMap<QString, QVariant> mods;
+    for (const auto& id : {"alpha", "beta", "gamma"}) {
+      QVariantMap mod;
+      mod["name"] = id;
+      mods[id] = mod;
+    }
+    seed.setValue("mods", mods);
+    QVERIFY(seed.save());
+  }
+
+  ModsIndex index(storePath);
+  QVERIFY(index.moveMod("gamma", 0));
+  QCOMPARE(QString::fromStdString(index.getMods()[0].id), "gamma");
+  QCOMPARE(QString::fromStdString(index.getMods()[1].id), "alpha");
+  QCOMPARE(QString::fromStdString(index.getMods()[2].id), "beta");
+  QVERIFY(!index.moveMod("missing", 1));
+  QVERIFY(!index.moveMod("gamma", 3));
+
+  YamlSettings persisted(storePath);
+  const auto savedOrder = persisted.value("modsOrder").toList();
+  QCOMPARE(savedOrder.size(), 3);
+  QCOMPARE(savedOrder[0].toString(), "gamma");
+
+  ModsIndex reloaded(storePath);
+  QCOMPARE(QString::fromStdString(reloaded.getMods()[0].id), "gamma");
+  QCOMPARE(QString::fromStdString(reloaded.getMods()[1].id), "alpha");
+  QCOMPARE(QString::fromStdString(reloaded.getMods()[2].id), "beta");
+}
+
 void ModIndexTests::updatesAndRemovesMods() {
   QTemporaryDir temp;
   QVERIFY(temp.isValid());

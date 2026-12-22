@@ -35,6 +35,7 @@ public:
 private:
   std::shared_ptr<YamlSettings> m_store;
   std::vector<Mod> m_modsList;
+  bool saveToStore();
 
 public:
   explicit ModsIndex(const QString &path);
@@ -55,6 +56,7 @@ signals:
 
 public:
   const std::vector<Mod>& getMods();
+  bool moveMod(const std::string& modId, std::size_t newIndex);
   // Install a mod from a directory.
   Mod installMod(std::filesystem::path path, const std::string& onlineId = {});
   // Install a mod with metadata from another mod. or copy

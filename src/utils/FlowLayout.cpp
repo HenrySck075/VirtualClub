@@ -28,6 +28,15 @@ void FlowLayout::addItem(QLayoutItem *item)
 {
     itemList.append(item);
 }
+
+void FlowLayout::insertWidget(int index, QWidget *widget)
+{
+    if (!widget)
+        return;
+    addChildWidget(widget);
+    itemList.insert(qBound(0, index, itemList.size()), new QWidgetItem(widget));
+    invalidate();
+}
 //! [3]
 
 //! [4]
