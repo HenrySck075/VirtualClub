@@ -31,10 +31,10 @@ QLineEdit {
   padding: 4px;
 }
 QLineEdit[readOnly="true"] {
-  border-bottom-color: %3;
+  border-bottom-color: %5;
 }
 QLineEdit:disabled {
-  border-bottom-color: %3;
+  border-bottom-color: %5;
   color: #999999;
 }
 
@@ -65,15 +65,15 @@ QComboBox {
   padding: 4px 8px;
 }
 QComboBox:disabled {
-  border-color: %3;
-  color: %3;
+  border-color: %5;
+  color: %5;
 }
 
 QComboBox QAbstractItemView {
   border: 2px solid %1;
   border-radius: 4px;
   selection-background-color: %2;
-  selection-color: %3;
+  selection-color: %5;
 }
 
 QProgressBar {
@@ -89,7 +89,41 @@ QProgressBar::chunk {
   border-radius: 8px;
   margin: 4px;
 }
-)").arg(qColorToCSSrgb(c_primaryColor), qColorToCSSrgb(c_secondaryColor), qColorToCSSrgb(c_disabledColor)));
+
+
+QListWidget {
+  background-color: rgba(255, 255, 255, 180);
+  border: 1px solid %1;
+  border-radius: 8px;
+  padding: 8px;
+  outline: none;
+}
+QListWidget::item {
+  color: %1;
+  font-family: Quicksand, Segoe UI;
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+QListWidget::item:hover:!selected {
+  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                              stop: 0 %3, stop: 1 %4);
+}
+QListWidget::item:selected {
+  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                              stop: 0 %1, stop: 1 %2);
+  color: white;
+}
+QListWidget::item:selected:!active {
+  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                              stop: 0 %1, stop: 1 %2);
+  color: white;
+}
+
+)").arg(
+  c_primaryColor.name(), c_secondaryColor.name(), 
+  c_primaryLightColor.name(), c_secondaryLightColor.name(),
+  c_disabledColor.name()
+));
 }
 
 // ==========================================

@@ -9,11 +9,7 @@
 #include <nlohmann/json.hpp>
 
 inline QString qColorToCSSrgb(const QColor& color) {
-  return QString("rgb(%1,%2,%3)")
-    .arg(color.red())
-    .arg(color.green())
-    .arg(color.blue())
-  ;
+  return color.name();
 }
 
 int findChildWidgetIndex(QLayout* layout, QWidget* child); 

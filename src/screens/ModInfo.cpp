@@ -518,37 +518,6 @@ public:
     m_entries->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_entries->setFrameShape(QFrame::NoFrame);
     m_entries->setSpacing(4);
-    m_entries->setStyleSheet(
-        QString(R"(
-QListWidget {
-  background-color: rgba(255, 255, 255, 180);
-  border: 1px solid %1;
-  border-radius: 8px;
-  padding: 8px;
-  outline: none;
-}
-QListWidget::item {
-  color: %1;
-  font-family: Quicksand, Segoe UI;
-  padding: 8px 10px;
-  border-radius: 4px;
-}
-QListWidget::item:hover:!selected {
-  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
-                              stop: 0 %3, stop: 1 %4);
-}
-QListWidget::item:selected {
-  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
-                              stop: 0 %1, stop: 1 %2);
-  color: white;
-}
-QListWidget::item:selected:!active {
-  background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
-                              stop: 0 %1, stop: 1 %2);
-  color: white;
-}
-)").arg(c_primaryColor.name(), c_secondaryColor.name(),
-        c_primaryLightColor.name(), c_secondaryLightColor.name()));
     layout->addWidget(m_entries, 1);
     connect(m_entries, &QListWidget::itemSelectionChanged, this, [this]() {
       m_restoreSelectedButton->setEnabled(!m_entries->selectedItems().isEmpty());
@@ -784,6 +753,7 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
           });
     }
   });
+  vfsActionsLayout->addWidget(m_unmountButton);
 #endif
 
 #ifndef MVC_VFS_AVAILABLE
@@ -856,7 +826,7 @@ void ModInfoScreen::play(const QString& saveId) {
     QPointer<ModInfoScreen> screen(this);
     try {
       SessionManager::launch(m_mod.value(), [screen, currentMod](){
-      m_unmountButton->setEnabled(true);
+      screen->m_unmountButton->setEnabled(true);
       if (!screen || !screen->m_mod.has_value() ||
           currentMod != screen->m_mod.value()) return;
         screen->setMutationWidgetsEnabled(false);
@@ -942,6 +912,7 @@ void ModInfoScreen::setDisplayingMod(const ModsIndex::Mod& mod) {
 #ifdef MVC_VFS_AVAILABLE 
   setMutationWidgetsEnabled(!isPlaying);
 
+  m_unmountButton->setEnabled(SessionManager::isMounted(mod.id));
   updatePlaytimeLabel();
 #endif
 }
