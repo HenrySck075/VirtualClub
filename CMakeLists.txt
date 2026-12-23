@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(VirtualClub VERSION 0.1.5 LANGUAGES C CXX)
+project(VirtualClub VERSION 0.1.6 LANGUAGES C CXX)
 # who tf uses modules here
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
@@ -57,13 +57,6 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 
-
-add_compile_definitions(
-  MVC_VERSION="${MVC_VERSION}"
-  MVC_CHANNEL="${MVC_CHANNEL}"
-  MVC_BUILD_ID="${MVC_BUILD_ID}"
-  MVC_LAUNCHER_VERSION="${PROJECT_VERSION}"
-)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -563,3 +556,15 @@ install(CODE "
 
 # Test targets and test-specific dependencies are kept outside the main build file.
 include(cmake/Tests.cmake)
+
+foreach(target IN ITEMS ${PROJECT_NAME} VirtualClub-Updater VirtualClub-Tests)
+  if (TARGET ${target})
+    target_compile_definitions(
+      ${target} PRIVATE
+      MVC_VERSION="${MVC_VERSION}"
+      MVC_CHANNEL="${MVC_CHANNEL}"
+      MVC_BUILD_ID="${MVC_BUILD_ID}"
+      MVC_LAUNCHER_VERSION="${PROJECT_VERSION}"
+    )
+  endif()
+endforeach()

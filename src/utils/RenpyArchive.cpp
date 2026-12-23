@@ -6,7 +6,10 @@
 #include <pybind11/embed.h>
 #include <set>
 #include <stdexcept>
+#include <QFile>
 #include <QDebug>
+#include <QTextStream>
+#include <utils/qdebug_log.hpp>
 
 namespace py = pybind11;
 
@@ -196,15 +199,39 @@ namespace ArchiveReader {
     
     rpaReader = py::module_::create_extension_module("rpaReader", "very simple .rpa reader", new PyModuleDef{});
     {
-      auto content = QFile("qrc:/renpy_archive/rpaReader.py").readAll();
-      py::exec(content.toStdString(), rpaReader->attr("__dict__"));
+      auto file = QFile(":/renpy_archive/rpaReader.py");
+      if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        qWarning() << "Could not open rpaReader.py";
+        return; // uhm
+      }
+      QTextStream in(&file);
+      qDebug() << "rpa reader file size" << file.size();
+      py::exec(in.readAll().toStdString(), rpaReader->attr("__dict__"));
+#ifndef NDEBUG
+      rpaReader->attr("DEBUG") = true;
+#else
+      rpaReader->attr("DEBUG") = false;
+#endif
+      qDebug() << rpaReader->attr("__dict__").attr("keys")().cast<py::list>();
     }
 
     rpycReader = py::module_::create_extension_module("rpycReader", "very simple .rpyc reader, simple to the point you have to analyze the ast yourself lmao", new PyModuleDef{});
 
     {
-      auto content = QFile("qrc:/renpy_archive/rpycReader.py").readAll();
-      py::exec(content.toStdString(), rpycReader->attr("__dict__"));
+      auto file = QFile(":/renpy_archive/rpycReader.py");
+      if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        qWarning() << "Could not open rpycReader.py";
+        return;
+      }
+      QTextStream in(&file);
+      qDebug() << "rpyc reader file size" << file.size();
+      py::exec(file.readAll().toStdString(), rpycReader->attr("__dict__"));
+#ifndef NDEBUG
+      rpycReader->attr("DEBUG") = true;
+#else
+      rpycReader->attr("DEBUG") = false;
+#endif
+      qDebug() << rpycReader->attr("__dict__").attr("keys")().cast<py::list>();
     }
   }
 }

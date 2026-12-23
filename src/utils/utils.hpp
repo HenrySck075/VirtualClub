@@ -85,3 +85,4 @@ private:
 
 QFuture<QByteArray> fetchUrlAsync(QNetworkAccessManager* manager, const QUrl& url);
 QFuture<nlohmann::json> fetchJsonAsync(QNetworkAccessManager* manager, const QUrl& url);
+

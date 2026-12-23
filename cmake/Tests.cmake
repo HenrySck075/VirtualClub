@@ -54,6 +54,7 @@ if(BUILD_TESTING)
     src/utils/ProfileSingleApp.cpp
     src/utils/RenpyArchive.cpp
     src/utils/ExecutableIcon.cpp
+    src/utils/qdebug_log.cpp
     src/vfs/VFSPathResolver.cpp
     src/vfs/vfs_core.cpp
   )

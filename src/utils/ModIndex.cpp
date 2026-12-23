@@ -17,6 +17,7 @@
 #include "utils/utils.hpp"
 #include <QDebug>
 #include "utils/ExecutableIcon.hpp"
+#include <utils/qdebug_log.hpp>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "../third_party/stb/stb_image.h"
@@ -444,22 +445,49 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path,
   std::string buildId = defines.contains("build.name") ? defines["build.name"].cast<std::string>() : "DDLC";
   std::string saveDirectory = defines.contains("config.save_directory") ? defines["config.save_directory"].cast<std::string>() : "DDLC";
 
+  py::object iconContentPy = py::none();
+  bool iconFallsBackToBase = false;
+  bool usingMenuLogo = false;
+  if (settings->value(STK_BASEGAMEID).toString() == "DDLC") {
+    // This assumes the mod makes minimal main-menu changes from DDLC Mod Template 2.0.
+    auto menuLogoPath = rpycReaderModule.attr("find_menu_logo_path")(statements);
+    qDebug() << "ModsIndex::installMod: menu logo path:" << menuLogoPath;
+    if (!menuLogoPath.is_none()) {
+      auto candidate = py::cast<std::string>(menuLogoPath);
+      if (candidate.starts_with("/"))
+        candidate.erase(0, 1);
+      auto candidateContent = ArchiveReader::readGameFile({modGameDir}, candidate);
+      bool candidateFallsBackToBase = false;
+      if (candidateContent.is_none()) {
+        candidateContent = ArchiveReader::readGameFile({baseGameDir}, candidate);
+        candidateFallsBackToBase = !candidateContent.is_none();
+      }
+      if (!candidateContent.is_none()) {
+        icon = std::move(candidate);
+        usingMenuLogo = true;
+        // Use the mod's selected logo rather than the base executable's icon.
+        // The extracted bytes are read below after the existing icon fallback.
+        iconContentPy = std::move(candidateContent);
+        iconFallsBackToBase = candidateFallsBackToBase;
+      }
+    }
+  }
 
   std::string id = generate_uuid_v4();
   
 
-  py::object iconContentPy = py::none();
-  bool iconFallsBackToBase = false;
   if (!icon.empty()) {
-    iconContentPy = ArchiveReader::readGameFile({modGameDir}, icon);
     if (iconContentPy.is_none()) {
-      iconContentPy = ArchiveReader::readGameFile({baseGameDir}, icon);
-      iconFallsBackToBase = !iconContentPy.is_none();
+      iconContentPy = ArchiveReader::readGameFile({modGameDir}, icon);
+      if (iconContentPy.is_none()) {
+        iconContentPy = ArchiveReader::readGameFile({baseGameDir}, icon);
+        iconFallsBackToBase = !iconContentPy.is_none();
+      }
     }
   }
 
   bool iconWritten = false;
-  if (iconFallsBackToBase) {
+  if (iconFallsBackToBase && !usingMenuLogo) {
     const auto executableIcon = ExecutableIcon::extractWindowsExecutableIcon(
       path / (buildId + ".exe"));
     if (!executableIcon.isEmpty() &&

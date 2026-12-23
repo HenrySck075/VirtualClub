@@ -1,8 +1,19 @@
+import ast
+import os
 import struct
 import zlib
 import pickle
 import io
 import sys
+
+DEBUG = False
+
+
+def _debug(*values):
+    if DEBUG:
+        print("[rpycReader]", *values, file=sys.stderr)
+
+
 class PyExpr(str):
     "Mocks renpy.ast.PyExpr, which inherits from str/unicode."
     def __new__(cls, value, *args, **kwargs):
@@ -123,13 +134,16 @@ class RenpyUnpickler(pickle.Unpickler):
         if name in REVERTABLE_TYPES:
             return REVERTABLE_TYPES[name]
         if mod.startswith("renpy") or name.startswith("renpy"):
+            _debug("replacing Ren'Py class with mock:", mod, name)
             return type(name, (MockRenpyObject,), {})
         try:
             return super().find_class(module, name)
         except Exception:
+            _debug("replacing unresolved pickle class with mock:", mod, name)
             return type(name, (MockRenpyObject,), {})
 
 def peek_rpyc_file(filepath):
+    _debug("reading compiled script:", filepath)
     with open(filepath, "rb") as f:
         return peek_rpyc(f)
 
@@ -147,13 +161,17 @@ def peek_rpyc(f):
         slot, start, length = struct.unpack("<III", slot_bytes)
         if slot == 0: break
         slots[slot] = (start, length)
+    _debug("compiled script slots:", slots)
         
     if 1 not in slots: raise ValueError("Missing slot 1")
         
     start, length = slots[1]
     f.seek(start)
     decompressed_bytes = zlib.decompress(f.read(length))
-    return RenpyUnpickler(io.BytesIO(decompressed_bytes)).load()
+    _debug("decompressed script payload:", len(decompressed_bytes), "bytes")
+    result = RenpyUnpickler(io.BytesIO(decompressed_bytes)).load()
+    _debug("unpickled script payload:", type(result).__name__)
+    return result
 
 def walk_and_inspect(statements):
     "Recursively drills down into Init blocks to pull out variables."
@@ -164,7 +182,7 @@ def walk_and_inspect(statements):
     for stmt in statements:
         node_type = type(stmt).__name__
 
-        print(stmt)
+        _debug("statement:", stmt)
         
         # If it's an Init wrapper, dive into its internal statement block
         #if node_type == "Init" and hasattr(stmt, 'block'):
@@ -178,15 +196,15 @@ def walk_and_inspect(statements):
             code_obj = getattr(stmt, 'code', None)
             code_str = getattr(code_obj, 'source', str(code_obj))
             if one:
-                print(code_str.__dict__)
+                _debug("first code metadata:", code_str.__dict__)
                 one = False
             
-            print(f"[{node_type}] {varname} = {code_str}")
+            _debug(f"[{node_type}] {varname} = {code_str}")
             
         elif node_type == "Python":
             code_obj = getattr(stmt, 'code', None)
             code_str = getattr(code_obj, 'source', str(code_obj))
-            print(f"[Python] {code_str.strip()}")
+            _debug(f"[Python] {code_str.strip()}")
 
 def get_rpyc_statements(unpickled_data):
     if isinstance(unpickled_data, tuple) and len(unpickled_data) == 2:
@@ -198,6 +216,7 @@ def get_rpyc_statements(unpickled_data):
 
 def lookup_defines(stmts, requested_defines):
     defines = {}
+    _debug("looking up defines:", requested_defines)
 
     for statement in stmts:
         node_type = type(statement).__name__
@@ -214,10 +233,112 @@ def lookup_defines(stmts, requested_defines):
                     code_obj = getattr(statement, "code", None)
                     code_str = getattr(code_obj, "source", str(code_obj))
 
-                    print(code_str)
+                    _debug("evaluating define:", varname, "=", code_str)
 
                     defines[(store+"." if store != "" else "")+varname] = eval(code_str) # bit scary but what am i supposed to do
+    _debug("resolved defines:", defines)
     return defines
+
+def _is_image_path(value):
+    if not isinstance(value, str) or not value:
+        return False
+    return os.path.splitext(value)[1].lower() in (
+        ".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp", ".gif"
+    )
+
+def _evaluate_string_expression(source):
+    try:
+        expression = ast.parse(source, mode="eval").body
+
+        def evaluate(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                return node.value
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+                left = evaluate(node.left)
+                right = evaluate(node.right)
+                return left + right
+            raise ValueError("Not a string literal expression")
+
+        return evaluate(expression)
+    except (SyntaxError, ValueError):
+        return None
+
+def _find_image_path_statement(value, seen):
+    if isinstance(value, str):
+        return value if _is_image_path(value) else None
+    if value is None or isinstance(value, (bytes, int, float, bool)):
+        return None
+
+    identity = id(value)
+    if identity in seen:
+        return None
+    seen.add(identity)
+
+    if isinstance(value, dict):
+        children = value.values()
+    elif isinstance(value, (list, tuple, set)):
+        children = value
+    else:
+        attributes = getattr(value, "__dict__", None)
+        if not isinstance(attributes, dict):
+            return None
+        children = attributes.values()
+
+    for child in children:
+        path = _find_image_path_statement(child, seen)
+        if path is not None:
+            return path
+    return None
+
+def find_menu_logo_path(stmts):
+    _debug("searching script statements for menu_logo image")
+    seen = set()
+
+    def find_image(node):
+        if isinstance(node, (str, bytes, int, float, bool)) or node is None:
+            return None
+        identity = id(node)
+        if identity in seen:
+            return None
+        seen.add(identity)
+
+        if isinstance(node, dict):
+            children = node.values()
+        elif isinstance(node, (list, tuple, set)):
+            children = node
+        else:
+            attributes = getattr(node, "__dict__", None)
+            if not isinstance(attributes, dict):
+                return None
+            children = attributes.values()
+
+            if (type(node).__name__ == "Image"
+                    and getattr(node, "imgname", None) == "menu_logo"):
+                code = getattr(node, "code", None)
+                source = getattr(code, "source", None)
+                if isinstance(source, str):
+                    candidate = _evaluate_string_expression(source)
+                    if _is_image_path(candidate):
+                        _debug("found menu logo from image expression:", candidate)
+                        return candidate
+
+                atlBlock = getattr(node, "atl", None)
+                if atlBlock is not None:
+                    path = _find_image_path_statement(
+                        getattr(atlBlock, "statements", None), set())
+                else:
+                    path = None
+                if path is not None:
+                    _debug("found menu logo from ATL block:", path)
+                    return path
+
+        for child in children:
+            path = find_image(child)
+            if path is not None:
+                return path
+        return None
+
+    return find_image(stmts)
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

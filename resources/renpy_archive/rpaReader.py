@@ -3,8 +3,16 @@ import sys
 import zlib
 import os
 
+DEBUG = False
+
+
+def _debug(*values):
+    if DEBUG:
+        print("[rpaReader]", *values, file=sys.stderr)
+
 
 def read_rpa_index(rpa_path):
+    _debug("reading archive index:", rpa_path)
     with open(rpa_path, "rb") as f:
         # Read the header line
         header = f.readline().decode('utf-8').strip()
@@ -13,6 +21,7 @@ def read_rpa_index(rpa_path):
             raise ValueError("Not a valid Ren'Py archive.")
         
         version = header.split("-")[1].split(" ")[0]
+        _debug("archive header:", header)
         
         if version == "3.0":
             # Extract the offset of the index table (in hex) and the obfuscation key
@@ -26,6 +35,7 @@ def read_rpa_index(rpa_path):
             
             # 1. Decompress and parse the pickle directly (it's not XORed!)
             raw_index = pickle.loads(zlib.decompress(compressed_index))
+            _debug("decompressed RPA v3 index with", len(raw_index), "entries")
             
             # 2. De-obfuscate the individual inner values using the key
             index = {}
@@ -47,12 +57,14 @@ def read_rpa_index(rpa_path):
             
             f.seek(offset)
             index = pickle.loads(f.read())
+            _debug("loaded RPA v2 index with", len(index), "entries")
         else:
             raise NotImplementedError(f"Unsupported RPA version: {header}")
             
         return index
 
 def extract_single_file(rpa_path, target_filename, index=None):
+    _debug("extracting", target_filename, "from", rpa_path)
     if index is None:
         index = read_rpa_index(rpa_path)
         
@@ -61,6 +73,7 @@ def extract_single_file(rpa_path, target_filename, index=None):
         
     # Grab the first match entry
     offset, length, _ = index[target_filename][0]
+    _debug("reading archive bytes at offset", offset, "length", length)
     
     with open(rpa_path, "rb") as src:
         src.seek(offset)

@@ -63,6 +63,7 @@ void removeRetranslateCallback(std::function<void()> callback) {
   g_retranslateCallbacks.erase(it, g_retranslateCallbacks.end());
 }
 
+
 class RetranslateHandler : public QObject {
 public:
   bool eventFilter(QObject* obj, QEvent* event) override {
