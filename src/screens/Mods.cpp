@@ -40,6 +40,7 @@
 #include <QVBoxLayout>
 #include <QScrollArea>
 #include <algorithm>
+#include <qstyleoption.h>
 #include <stdexcept>
 #include <qtextlayout.h>
 #ifdef MVC_DEBUG
@@ -139,6 +140,9 @@ protected:
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::TextAntialiasing);
+
+    QStyleOptionButton btnop;
+    btnop.initFrom(this);
 
     // 1. Draw Hover / Selection Background Box (Windows 10/11 style)
     if (m_isSelected || m_isHovered) {
@@ -392,7 +396,7 @@ public:
     setWidgetResizable(true);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setStyleSheet("QScrollArea {border: none; background-color: transparent;}");
-    viewport()->setStyleSheet("border: none; background-color: transparent;");
+    setAttribute(Qt::WA_StyledBackground);
     setWidget(m_contentWidget);
 
     m_flowLayout->setContentsMargins(0, 0, 0, 0);
@@ -452,15 +456,14 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
   connect(addModIcon, &IconButton::clicked, this, &ModsScreen::onAddModButtonClicked);
   headerLayout->addWidget(addModIcon);
 
-  auto* browseIcon = new IconButton(LucideIcons::globe);
-  browseIcon->setToolTip(tr("Browse mods"));
-  connect(browseIcon, &IconButton::clicked, this, [this](){
-    m_router->navigate("/mods/online");
-  });
-  headerLayout->addWidget(browseIcon);
-  browseIcon->setVisible(
-    ProfileSettings::get()->value(STK_BASEGAMEID).toString() == "DDLC"
-  );
+  if (ProfileSettings::get()->value(STK_BASEGAMEID).toString() == "DDLC") {
+    auto* browseIcon = new IconButton(LucideIcons::globe);
+    browseIcon->setToolTip(tr("Browse mods"));
+    connect(browseIcon, &IconButton::clicked, this, [this](){
+      m_router->navigate("/mods/online");
+    });
+    headerLayout->addWidget(browseIcon);
+  }
 
   // headerLayout->addStretch();
   auto* searchBar = new QLineEdit();
@@ -751,11 +754,19 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
 
   auto* menu = new QMenu(folderIcon);
   menu->setAttribute(Qt::WA_DeleteOnClose);
+  menu->setStyleSheet("background-color: transparent;");
 
   auto* content = new QWidget();
   content->setObjectName("popupContainer");
-  content->setStyleSheet("#popupContainer {background-color: rgba(0,0,0, 0.9); border-radius: 8px;}");
-  content->setAttribute(Qt::WA_TranslucentBackground);
+  content->setStyleSheet(R"(
+  #popupContainer {
+    background-color: qlineargradient(
+      x1:0, y1:0, x2:0, y2: 1, 
+      stop: 0.7 rgba(0,0,0, 0.6), stop: 0.87 rgba(0,0,0, 0.9)
+    ); 
+    border-radius: 8px;
+  }
+)");
   content->setFixedWidth(3 * 80 + 2 * 4 + 16);
   auto* layout = new QVBoxLayout(content);
   layout->setContentsMargins(8, 8, 8, 8);
