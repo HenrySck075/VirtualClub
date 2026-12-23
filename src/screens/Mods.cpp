@@ -9,6 +9,7 @@
 #include "../utils/utils.hpp"
 #include "../utils/macros.h"
 #include "utils/EventFilters.hpp"
+#include "../utils/FlowLayout.hpp"
 #include "utils/ModArchiveInstaller.hpp"
 #include "utils/ModIndex.hpp"
 #include "utils/ProfileSettings.hpp"
@@ -37,6 +38,7 @@
 #include <QWidgetAction>
 #include <QRegularExpression>
 #include <QVBoxLayout>
+#include <QScrollArea>
 #include <algorithm>
 #include <stdexcept>
 #include <qtextlayout.h>
@@ -82,8 +84,13 @@ class ModIconWidget : public QWidget {
 
 public:
   explicit ModIconWidget(const QPixmap &icon, const QString &label,
-                         QWidget *parent = nullptr, bool folder = false)
-    : QWidget(parent), m_icon(icon), m_label(label), m_isFolder(folder) {
+                         QWidget *parent = nullptr, bool folder = false,
+                         bool singleSelect = false)
+    : QWidget(parent),
+      m_icon(icon),
+      m_label(label),
+      m_isFolder(folder),
+      m_singleSelect(singleSelect) {
     // Enable mouse tracking so hover detection works properly
     setMouseTracking(true);
 
@@ -275,13 +282,16 @@ protected:
         event->accept();
         return;
       }
-      setSelected(true); // Toggle selection state for demonstration
-      // TODO: by default, not using shift deselects other selected icons
-      if (!event->modifiers().testFlag(Qt::ShiftModifier)) {
-        emit multiselectEnd();
-        emit deselectOtherIconsEvent(this);
-      } else {
+      const bool shiftSelect =
+          !m_singleSelect && event->modifiers().testFlag(Qt::ShiftModifier);
+      if (shiftSelect) {
+        setSelected(!m_isSelected);
         emit multiselectStart();
+      } else {
+        emit deselectOtherIconsEvent(this);
+        setSelected(m_singleSelect ? !m_isSelected : true);
+        if (!m_singleSelect)
+          emit multiselectEnd();
       }
       emit clicked();
 
@@ -366,12 +376,46 @@ private:
   bool m_isHovered = false;
   bool m_isSelected = false;
   bool m_isFolder = false;
+  bool m_singleSelect = false;
   QPoint m_dragStartPosition;
 
   // putting this here for now
   const bool m_doubleClickToOpen = true;
 };
 
+class ModIconGridWidget : public QScrollArea {
+public:
+  explicit ModIconGridWidget(QWidget* parent = nullptr)
+      : QScrollArea(parent), m_contentWidget(new QWidget(this)),
+        m_flowLayout(new FlowLayout(m_contentWidget)) {
+    setFrameShape(QFrame::NoFrame);
+    setWidgetResizable(true);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setStyleSheet("QScrollArea {border: none; background-color: transparent;}");
+    viewport()->setStyleSheet("border: none; background-color: transparent;");
+    setWidget(m_contentWidget);
+
+    m_flowLayout->setContentsMargins(0, 0, 0, 0);
+    m_flowLayout->setSpacing(4);
+    m_flowLayout->setAlignment(Qt::AlignLeft);
+  }
+
+  QWidget* contentWidget() const { return m_contentWidget; }
+  FlowLayout* flowLayout() const { return m_flowLayout; }
+
+private:
+  QWidget* m_contentWidget;
+  FlowLayout* m_flowLayout;
+};
+
+static void deselectOtherIcons(QLayout* layout, ModIconWidget* selectedItem) {
+  findChildWidgetBy(layout, [selectedItem](QWidget* widget) {
+    auto* icon = qobject_cast<ModIconWidget*>(widget);
+    if (icon && icon != selectedItem && icon->isSelected())
+      icon->setSelected(false);
+    return false;
+  });
+}
 
 ModsScreen::ModsScreen(Router* router, QWidget *parent) 
   : QWidget(parent), m_router(router) {
@@ -425,7 +469,7 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
   });
   // Filter the mods grid as the search text changes.
   connect(searchBar, &QLineEdit::textEdited, this, [this](const QString& text){
-    findChildWidgetBy(m_contentLayout, [this, text](QWidget* w){
+    findChildWidgetBy(m_modIconGrid->flowLayout(), [this, text](QWidget* w){
       if (auto icon = qobject_cast<ModIconWidget*>(w)) {
         bool match = icon->label().contains(text, Qt::CaseInsensitive);
         icon->setVisible(match);
@@ -467,7 +511,7 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
             return;
 
           std::vector<std::string> selectedModIds;
-          findChildWidgetBy(m_contentLayout, [&selectedModIds](QWidget *w) {
+          findChildWidgetBy(m_modIconGrid->flowLayout(), [&selectedModIds](QWidget *w) {
             if (auto icon = qobject_cast<ModIconWidget *>(w);
                 icon && icon->isSelected()) {
               selectedModIds.push_back(
@@ -501,11 +545,11 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
 
 
   
-  m_listContent = new QWidget();
+  m_modIconGrid = new ModIconGridWidget();
   auto cef = new ClickEventFilter();
   connect(cef, &ClickEventFilter::clicked, this, [this](QWidget*){
     enableMultiselectToolbar(false);
-    findChildWidgetBy(m_contentLayout, [this](QWidget* w){
+    findChildWidgetBy(m_modIconGrid->flowLayout(), [this](QWidget* w){
       if (auto icon = qobject_cast<ModIconWidget*>(w)) {
         if (icon->isSelected()) {
           icon->setSelected(false);
@@ -514,13 +558,8 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
       return false;
     });
   });
-  m_listContent->installEventFilter(cef);
-  m_listContentStack->addWidget(m_listContent);
-  m_contentLayout = new FlowLayout(m_listContent);
-  static const int contentMargin = 0;//8;
-  m_contentLayout->setContentsMargins(contentMargin, contentMargin, contentMargin, contentMargin);
-  m_contentLayout->setSpacing(4);
-  m_contentLayout->setAlignment(Qt::AlignLeft);
+  m_modIconGrid->contentWidget()->installEventFilter(cef);
+  m_listContentStack->addWidget(m_modIconGrid);
 
   rebuildModItems();
 
@@ -545,7 +584,7 @@ void ModsScreen::enableMultiselectToolbar(bool enable) {
 void ModsScreen::onItemSelected(bool s) {
   Q_UNUSED(s);
   int selectedCount = 0;
-  findChildWidgetBy(m_contentLayout, [&selectedCount](QWidget* w) {
+  findChildWidgetBy(m_modIconGrid->flowLayout(), [&selectedCount](QWidget* w) {
     if (auto icon = qobject_cast<ModIconWidget*>(w);
         icon && !icon->property("modId").toString().isEmpty() &&
         icon->isSelected()) {
@@ -564,7 +603,7 @@ void ModsScreen::updateModsCountLabel() {
 };
 void ModsScreen::updateModsListDisplay() {
   if (ModsIndex::get()->getMods().size() != 0) {
-    m_listContentStack->setCurrentWidget(m_listContent);
+    m_listContentStack->setCurrentWidget(m_modIconGrid);
   } else {
     m_listContentStack->setCurrentWidget(m_listContentPlaceholder);
   }
@@ -583,7 +622,7 @@ void ModsScreen::removeModItem(QString modId) {
 void ModsScreen::rebuildModItems() {
   m_createFolderButton->setEnabled(false);
   enableMultiselectToolbar(false);
-  while (auto* item = m_contentLayout->takeAt(0)) {
+  while (auto* item = m_modIconGrid->flowLayout()->takeAt(0)) {
     delete item->widget();
     delete item;
   }
@@ -612,18 +651,20 @@ void ModsScreen::rebuildModItems() {
         }
 
         auto* icon = new ModIconWidget(
-            {}, QString::fromStdString(folderIt->name), m_listContent, true);
+            {}, QString::fromStdString(folderIt->name),
+            m_modIconGrid->contentWidget(), true);
         icon->setFolderIcons(folderIcons);
         connect(icon, &ModIconWidget::folderClicked, this,
                 [this, folder = *folderIt, icon]() {
                   showFolderPopup(folder, icon);
                 });
-        m_contentLayout->addWidget(icon);
+        m_modIconGrid->flowLayout()->addWidget(icon);
       }
       continue;
     }
 
-    m_contentLayout->addWidget(createModIcon(mod, m_listContent));
+    m_modIconGrid->flowLayout()->addWidget(
+        createModIcon(mod, m_modIconGrid->contentWidget()));
   }
 
   updateModsCountLabel();
@@ -634,8 +675,13 @@ ModIconWidget* ModsScreen::createModIcon(const ModsIndex::Mod& mod,
                                          QWidget* parent,
                                          QMenu* folderMenu) {
   auto* icon = new ModIconWidget(QPixmap(mod.getIconPath().c_str()),
-                                 QString::fromStdString(mod.name), parent);
+                                 QString::fromStdString(mod.name), parent,
+                                 false, folderMenu != nullptr);
   icon->setProperty("modId", QString::fromStdString(mod.id));
+  connect(icon, &ModIconWidget::deselectOtherIconsEvent, this,
+          [parent](ModIconWidget* selectedItem) {
+            deselectOtherIcons(parent->layout(), selectedItem);
+          });
 
   if (folderMenu) {
     connect(icon, &ModIconWidget::doubleClicked, folderMenu,
@@ -644,8 +690,6 @@ ModIconWidget* ModsScreen::createModIcon(const ModsIndex::Mod& mod,
               openModInfo(mod);
             });
   } else {
-    connect(icon, &ModIconWidget::deselectOtherIconsEvent, this,
-            &ModsScreen::deselectOtherItems);
     connect(icon, &ModIconWidget::doubleClicked, this,
             [this, mod]() { openModInfo(mod); });
     connect(icon, &ModIconWidget::multiselectStart, this,
@@ -661,7 +705,7 @@ ModIconWidget* ModsScreen::createModIcon(const ModsIndex::Mod& mod,
 
 void ModsScreen::createFolderFromSelection() {
   std::vector<std::string> selectedModIds;
-  findChildWidgetBy(m_contentLayout, [&selectedModIds](QWidget* widget) {
+  findChildWidgetBy(m_modIconGrid->flowLayout(), [&selectedModIds](QWidget* widget) {
     if (auto* icon = qobject_cast<ModIconWidget*>(widget);
         icon && !icon->property("modId").toString().isEmpty() &&
         icon->isSelected()) {
@@ -696,7 +740,7 @@ void ModsScreen::createFolderFromSelection() {
 
 void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
                                  ModIconWidget* folderIcon) {
-  findChildWidgetBy(m_contentLayout, [](QWidget* widget) {
+  findChildWidgetBy(m_modIconGrid->flowLayout(), [](QWidget* widget) {
     if (auto* icon = qobject_cast<ModIconWidget*>(widget);
         icon && icon->isSelected()) {
       icon->setSelected(false);
@@ -709,22 +753,21 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
   menu->setAttribute(Qt::WA_DeleteOnClose);
 
   auto* content = new QWidget();
+  content->setObjectName("popupContainer");
+  content->setStyleSheet("#popupContainer {background-color: rgba(0,0,0, 0.9); border-radius: 8px;}");
+  content->setAttribute(Qt::WA_TranslucentBackground);
   content->setFixedWidth(3 * 80 + 2 * 4 + 16);
   auto* layout = new QVBoxLayout(content);
   layout->setContentsMargins(8, 8, 8, 8);
   layout->setSpacing(8);
-
-  auto* title = new QLabel(QString::fromStdString(folder.name), content);
-  title->setAlignment(Qt::AlignCenter);
-  title->setFont(QFont("Quicksand", 12, QFont::DemiBold));
-  layout->addWidget(title);
+  layout->setAlignment(Qt::AlignTop);
 
   auto* iconsWidget = new QWidget(content);
   auto* iconsLayout = new FlowLayout(iconsWidget);
   iconsLayout->setContentsMargins(0, 0, 0, 0);
   iconsLayout->setSpacing(4);
   iconsLayout->setAlignment(Qt::AlignLeft);
-  layout->addWidget(iconsWidget);
+  layout->addWidget(iconsWidget,1);
 
   const auto& mods = ModsIndex::get()->getMods();
   for (const auto& modId : folder.modIds) {
@@ -738,6 +781,12 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
     auto* icon = createModIcon(mod, iconsWidget, menu);
     iconsLayout->addWidget(icon);
   }
+
+  auto* title = new QLabel(QString::fromStdString(folder.name), content);
+  title->setAlignment(Qt::AlignLeft);
+  title->setFont(QFont("Quicksand", 12, QFont::DemiBold));
+  layout->addWidget(title);
+
 
   auto* action = new QWidgetAction(menu);
   action->setDefaultWidget(content);
@@ -779,18 +828,6 @@ void ModsScreen::handleModMoveRequest(const QString& modId,
 
 void ModsScreen::openModInfo(const ModsIndex::Mod& mod) {
   m_router->navigate(QString("/mods/%1").arg(QString::fromStdString(mod.id)));
-}
-
-void ModsScreen::deselectOtherItems(ModIconWidget* selectedItem) {
-  // abusing the logic of this, sorry
-  findChildWidgetBy(m_contentLayout, [selectedItem](QWidget* wid){
-    auto icon = qobject_cast<ModIconWidget*>(wid);
-    if (!icon) return false; // might be redundant
-    if (icon != selectedItem && icon->isSelected()) {
-      icon->setSelected(false);
-    };
-    return false;
-  });
 }
 
 void ModsScreen::onAddModButtonClicked() {

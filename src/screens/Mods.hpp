@@ -6,17 +6,16 @@
 #include <QWidget>
 #include <QStackedWidget>
 #include <QLabel>
-#include "../utils/FlowLayout.hpp"
 #include <QSoundEffect>
 
 class ModIconWidget;
+class ModIconGridWidget;
 class QMenu;
 class ModsScreen : public QWidget {
   Q_OBJECT
-  QWidget* m_listContent = nullptr;
+  ModIconGridWidget* m_modIconGrid = nullptr;
   QWidget* m_listContentPlaceholder = nullptr;
   QStackedWidget* m_listContentStack = nullptr;
-  FlowLayout* m_contentLayout = nullptr;
 
   QStackedWidget* m_headerContentStack = nullptr;
   QWidget* m_headerContent = nullptr;
@@ -40,7 +39,6 @@ private:
                        ModIconWidget* folderIcon);
   void handleModMoveRequest(const QString& modId, const QString& targetModId,
                             bool insertAfter);
-  void deselectOtherItems(ModIconWidget* selectedItem);
   void openModInfo(const ModsIndex::Mod& mod);
 
   void updateModsListDisplay();

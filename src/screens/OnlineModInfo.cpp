@@ -383,6 +383,20 @@ private:
   QMetaObject::Connection m_dialogCloseConnection;
   std::function<void(const std::string&)> m_onGo;
 
+  void setErrorStatus(const QString& message) {
+    m_statusLabel->setText(message);
+    if (auto* contentLayout = layout()) {
+      contentLayout->activate();
+    }
+    adjustSize();
+    if (auto* parentDialog = dialog()) {
+      if (auto* dialogLayout = parentDialog->layout()) {
+        dialogLayout->activate();
+      }
+      parentDialog->adjustSize();
+    }
+  }
+
   void finishTask() {
     setAllowClosing(true);
     QObject::disconnect(m_dialogCloseConnection);
@@ -467,7 +481,7 @@ public:
     });
     connect(m_downloader, &OnlineModDownloader::storageFull, this, [self]() {
       if (!self) return;
-      self->m_statusLabel->setText(
+      self->setErrorStatus(
           tr("The disk containing the launcher storage directory is out of space. "
              "Change the directory in Global Settings, then try again."));
       self->finishTask();
@@ -507,7 +521,7 @@ public:
         if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
           QMetaObject::invokeMethod(qApp, [self, fallbackRoute]() {
             if (!self) return;
-            self->m_statusLabel->setText(tr("Could not access the mod storage path."));
+            self->setErrorStatus(tr("Could not access the mod storage path."));
             fallbackRoute();
           }, Qt::QueuedConnection);
           return;
@@ -532,7 +546,7 @@ public:
           if (!result.installed) {
             QMetaObject::invokeMethod(qApp, [self, extractDir]() {
               if (!self) return;
-              self->m_statusLabel->setText(
+              self->setErrorStatus(
                   tr("The downloaded mod does not contain a recognizable Ren'Py game structure. Please check the extracted folder at %1 for installation instructions.")
                       .arg(extractDir.path()));
               QDesktopServices::openUrl(QUrl::fromLocalFile(extractDir.path()));
@@ -547,6 +561,7 @@ public:
                      installedName]() {
             if (!self) return;
             QString completionMessage = tr("Download complete.");
+            bool completionHasError = false;
             try {
               auto installedMod =
                   ModsIndex::get()->getModByID(installedModId);
@@ -556,9 +571,14 @@ public:
               completionMessage =
                   tr("Download complete, but the mod could not be renamed: %1")
                       .arg(QString::fromStdString(error.what()));
+              completionHasError = true;
             }
             self->m_progressBar->setValue(100);
-            self->m_statusLabel->setText(completionMessage);
+            if (completionHasError) {
+              self->setErrorStatus(completionMessage);
+            } else {
+              self->m_statusLabel->setText(completionMessage);
+            }
             self->finishTask();
             self->m_cancelButton->setText(tr("Go"));
             self->m_cancelButton->setLucideIcon(LucideIcons::arrow_right);
@@ -588,7 +608,7 @@ public:
                               .arg(QString::fromStdString(errorMessage))
                         : tr("Could not install the downloaded mod: %1")
                               .arg(QString::fromStdString(errorMessage));
-                self->m_statusLabel->setText(message);
+                self->setErrorStatus(message);
                 fallbackRoute();
               },
               Qt::QueuedConnection);
@@ -596,7 +616,7 @@ public:
           QMetaObject::invokeMethod(
               qApp, [self, fallbackRoute, errorMessage = error.what()]() {
                 if (!self) return;
-                self->m_statusLabel->setText(
+                self->setErrorStatus(
                     tr("Could not extract the downloaded mod: %1")
                         .arg(QString::fromStdString(errorMessage)));
                 fallbackRoute();
@@ -608,7 +628,7 @@ public:
     connect(m_downloader, &OnlineModDownloader::failed, this,
             [self, fallbackRoute](const QString& reason) {
         if (!self) return;
-        self->m_statusLabel->setText(tr("Download failed. Please download & install the mod manually.\nReason: %1").arg(reason));
+        self->setErrorStatus(tr("Download failed. Please download & install the mod manually.\nReason: %1").arg(reason));
         fallbackRoute();
       });
 
@@ -616,13 +636,13 @@ public:
     if (storagePath.isEmpty()) {
       // this only happens if the user edits the configs file.
       // or maybe unreachable because it's reset to the default in main
-      m_statusLabel->setText("Mod storage path is not set. Please set it in the settings.");
+      setErrorStatus(tr("Mod storage path is not set. Please set it in the settings."));
       finishTask();
       return;
     }
     const auto tempPath = QDir(storagePath).filePath("tempdl");
     if (!QDir().mkpath(tempPath)) {
-      m_statusLabel->setText(tr("Could not create the temporary download directory. Please check the folder permission of %1").arg(tempPath));
+      setErrorStatus(tr("Could not create the temporary download directory. Please check the folder permission of %1").arg(tempPath));
       fallbackRoute();
       return;
     }
