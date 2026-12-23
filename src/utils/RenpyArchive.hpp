@@ -15,6 +15,8 @@ namespace ArchiveReader {
   py::module_ rpycReaderModule();
   py::object readGameFile(const std::vector<std::filesystem::path>& gameDirs,
                           const std::string& filepath);
+  py::list parseGameScripts(
+      const std::vector<std::filesystem::path>& gameDirs);
   std::string readBuildId(const std::filesystem::path& gameDir);
 }
 #pragma pop_macro("slots")

@@ -386,7 +386,6 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path,
   auto baseGameDir = std::filesystem::path(settings->value(STK_BASEPATH).toString().toStdString()) / "game";
 
 
-  // TODO: Analyze EVERY files
   auto readGameFile = [&modGameDir, &baseGameDir](const std::string& filepath) {
     return ArchiveReader::readGameFile({modGameDir, baseGameDir}, filepath);
   };
@@ -399,7 +398,14 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path,
   
 
   auto rpycReaderModule = ArchiveReader::rpycReaderModule();
-  auto statements = rpycReaderModule.attr("get_rpyc_statements")(rpycReaderModule.attr("peek_rpyc")(optionsRpyc)).cast<py::list>();
+  py::list statements;
+  if (ArchiveReader::readGameFile({modGameDir}, "options.rpyc").is_none()) {
+    auto baseStatements = rpycReaderModule.attr("get_rpyc_statements")(
+        rpycReaderModule.attr("peek_rpyc")(optionsRpyc));
+    statements.attr("extend")(baseStatements);
+  }
+  statements.attr("extend")(
+      ArchiveReader::parseGameScripts({modGameDir}));
 
   /*
   std::unordered_map<std::string, std::vector<std::string>> requestedDefines {
