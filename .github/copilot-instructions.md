@@ -47,3 +47,11 @@ Use Clang rather than MSVC. The CI configures with `clang`/`clang++` on Linux an
 - Preserve platform guards and path conventions when touching process/VFS code. Windows uses WinFsp and Windows file APIs; Unix desktop uses FUSE 3; Android/Termux intentionally omit the VFS library path.
 - Do not move `assets/` into Qt resources: those files are intentionally deployed beside the executable so the launcher can load them as editable runtime content.
 - For `Dialog::showContentDialog` and `Dialog::showActionDialog`, the `parent` parameter (the first argument) is `getMainWindow()` for every instances outside outside of a `DialogContent`, and `dialog()` for those widgets.
+
+
+## "Compatibility migration" rule
+A compatibility migration logic (added to / called through master function named `performCompatMigration()`, create if not exist) should be added if it can be proved that no release builds was made after a feature was added, usually through GitHub, or explicitly told.
+
+Such logic has a validity duration of 5 stable releases, or 2 stable releases for a nightly feature (one introduced first in nightly release, defined as a featured added to a nightly release thats publised after the latest release at the time), since that's usually experimental, unless said otherwise
+
+Agents do not need to implement the lifetime check above, this is basically also a note to maintainers.

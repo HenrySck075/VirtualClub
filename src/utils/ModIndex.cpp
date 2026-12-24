@@ -54,25 +54,6 @@ ModsIndex::ModsIndex(const QString &path)
     m_modsList.push_back(mod);
   }
 
-  const auto savedOrder = m_store->value(STK_MODS_ORDER).toList();
-  if (!savedOrder.isEmpty()) {
-    std::vector<Mod> orderedMods;
-    orderedMods.reserve(m_modsList.size());
-    for (const auto& idValue : savedOrder) {
-      const auto id = idValue.toString().toStdString();
-      auto modIt = std::find_if(m_modsList.begin(), m_modsList.end(),
-                                [&id](const Mod& mod) { return mod.id == id; });
-      if (modIt != m_modsList.end()) {
-        orderedMods.push_back(std::move(*modIt));
-        m_modsList.erase(modIt);
-      }
-    }
-    orderedMods.insert(orderedMods.end(),
-                       std::make_move_iterator(m_modsList.begin()),
-                       std::make_move_iterator(m_modsList.end()));
-    m_modsList = std::move(orderedMods);
-  }
-
   std::vector<std::string> assignedModIds;
   for (const auto& folderVariant : m_store->value(STK_MOD_FOLDERS).toList()) {
     const auto folderMap = folderVariant.toMap();
@@ -100,7 +81,74 @@ ModsIndex::ModsIndex(const QString &path)
       m_modFolders.push_back(std::move(folder));
     }
   }
-  
+
+  std::vector<std::string> assignedFolderIds;
+  const auto appendModOrFolder = [this, &assignedFolderIds](
+                                     const std::string& modId) {
+    const auto modIt = std::find_if(
+        m_modsList.begin(), m_modsList.end(),
+        [&modId](const Mod& mod) { return mod.id == modId; });
+    if (modIt == m_modsList.end())
+      return;
+
+    const auto folderIt = std::find_if(
+        m_modFolders.begin(), m_modFolders.end(),
+        [&modId](const ModFolder& folder) {
+          return std::find(folder.modIds.begin(), folder.modIds.end(), modId) !=
+                 folder.modIds.end();
+        });
+    if (folderIt == m_modFolders.end()) {
+      const LayoutItem item{LayoutItem::Type::Mod, modId};
+      if (std::find(m_layoutOrder.begin(), m_layoutOrder.end(), item) ==
+          m_layoutOrder.end())
+        m_layoutOrder.push_back(item);
+      return;
+    }
+
+    if (std::find(assignedFolderIds.begin(), assignedFolderIds.end(),
+                  folderIt->id) == assignedFolderIds.end()) {
+      m_layoutOrder.push_back({LayoutItem::Type::Folder, folderIt->id});
+      assignedFolderIds.push_back(folderIt->id);
+    }
+  };
+  const auto savedOrder = m_store->value(STK_MODS_ORDER).toList();
+  for (const auto& value : savedOrder) {
+    const auto token = value.toString().toStdString();
+    const auto item = LayoutItem::fromStorageString(token);
+    if (item) {
+      const bool exists =
+          item->type == LayoutItem::Type::Mod
+              ? std::any_of(m_modsList.begin(), m_modsList.end(),
+                            [&item, &assignedModIds](const Mod& mod) {
+                              return mod.id == item->id &&
+                                     std::find(assignedModIds.begin(),
+                                               assignedModIds.end(),
+                                               item->id) ==
+                                         assignedModIds.end();
+                            })
+              : std::any_of(m_modFolders.begin(), m_modFolders.end(),
+                            [&item](const ModFolder& folder) {
+                              return folder.id == item->id;
+                            });
+      if (exists &&
+          std::find(m_layoutOrder.begin(), m_layoutOrder.end(), *item) ==
+              m_layoutOrder.end()) {
+        m_layoutOrder.push_back(*item);
+        if (item->type == LayoutItem::Type::Folder)
+          assignedFolderIds.push_back(item->id);
+      }
+    } else {
+      appendModOrFolder(token);
+    }
+  }
+  for (const auto& mod : m_modsList)
+    appendModOrFolder(mod.id);
+  for (const auto& folder : m_modFolders) {
+    const LayoutItem item{LayoutItem::Type::Folder, folder.id};
+    if (std::find(m_layoutOrder.begin(), m_layoutOrder.end(), item) ==
+        m_layoutOrder.end())
+      m_layoutOrder.push_back(item);
+  }
 }
 
 std::shared_ptr<ModsIndex> ModsIndex::get() {
@@ -121,6 +169,10 @@ const std::vector<ModsIndex::Mod>& ModsIndex::getMods() {
 
 const std::vector<ModsIndex::ModFolder>& ModsIndex::getModFolders() const {
   return m_modFolders;
+}
+
+const std::vector<ModsIndex::LayoutItem>& ModsIndex::getLayoutOrder() const {
+  return m_layoutOrder;
 }
 
 bool ModsIndex::createModFolder(const std::string& name,
@@ -147,13 +199,38 @@ bool ModsIndex::createModFolder(const std::string& name,
     uniqueIds.push_back(modId);
   }
 
-  m_modFolders.push_back(
-      {QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString(),
-       folderName.toStdString(), std::move(uniqueIds)});
+  ModFolder folder{
+      QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString(),
+      folderName.toStdString(), std::move(uniqueIds)};
+  const LayoutItem folderItem{LayoutItem::Type::Folder, folder.id};
+  std::vector<LayoutItem> newOrder;
+  newOrder.reserve(m_layoutOrder.size());
+  bool insertedFolder = false;
+  for (const auto& item : m_layoutOrder) {
+    const bool selectedMod =
+        item.type == LayoutItem::Type::Mod &&
+        std::find(folder.modIds.begin(), folder.modIds.end(), item.id) !=
+            folder.modIds.end();
+    if (selectedMod) {
+      if (!insertedFolder) {
+        newOrder.push_back(folderItem);
+        insertedFolder = true;
+      }
+    } else {
+      newOrder.push_back(item);
+    }
+  }
+  if (!insertedFolder)
+    newOrder.push_back(folderItem);
+
+  m_modFolders.push_back(std::move(folder));
+  auto previousOrder = std::move(m_layoutOrder);
+  m_layoutOrder = std::move(newOrder);
   if (saveToStore())
     return true;
 
   m_modFolders.pop_back();
+  m_layoutOrder = std::move(previousOrder);
   return false;
 }
 
@@ -180,30 +257,37 @@ bool ModsIndex::renameModFolder(const std::string& folderId,
   return false;
 }
 
-bool ModsIndex::moveMod(const std::string& modId, std::size_t newIndex) {
-  if (newIndex >= m_modsList.size()) {
-    qWarning() << "ModsIndex::moveMod: invalid destination index" << newIndex;
+bool ModsIndex::moveLayoutItem(const LayoutItem& item, const LayoutItem& target,
+                               bool insertAfter) {
+  const auto itemIt = std::find(m_layoutOrder.begin(), m_layoutOrder.end(), item);
+  const auto targetIt =
+      std::find(m_layoutOrder.begin(), m_layoutOrder.end(), target);
+  if (itemIt == m_layoutOrder.end() || targetIt == m_layoutOrder.end()) {
+    qWarning() << "ModsIndex::moveLayoutItem: unknown layout item";
     return false;
   }
 
-  auto modIt = std::find_if(m_modsList.begin(), m_modsList.end(),
-                            [&modId](const Mod& mod) { return mod.id == modId; });
-  if (modIt == m_modsList.end()) {
-    qWarning() << "ModsIndex::moveMod: unknown mod ID"
-               << QString::fromStdString(modId);
-    return false;
-  }
-
-  const auto currentIndex = static_cast<std::size_t>(
-      std::distance(m_modsList.begin(), modIt));
-  if (currentIndex == newIndex)
+  const auto sourceIndex = static_cast<std::size_t>(
+      std::distance(m_layoutOrder.begin(), itemIt));
+  const auto targetIndex = static_cast<std::size_t>(
+      std::distance(m_layoutOrder.begin(), targetIt));
+  std::size_t destinationIndex = targetIndex + (insertAfter ? 1 : 0);
+  if (sourceIndex < destinationIndex)
+    --destinationIndex;
+  if (sourceIndex == destinationIndex)
     return true;
 
-  Mod mod = std::move(*modIt);
-  m_modsList.erase(modIt);
-  m_modsList.insert(m_modsList.begin() + static_cast<std::ptrdiff_t>(newIndex),
-                    std::move(mod));
-  return saveToStore();
+  auto previousOrder = m_layoutOrder;
+  m_layoutOrder.erase(m_layoutOrder.begin() +
+                      static_cast<std::ptrdiff_t>(sourceIndex));
+  m_layoutOrder.insert(
+      m_layoutOrder.begin() + static_cast<std::ptrdiff_t>(destinationIndex),
+      item);
+  if (saveToStore())
+    return true;
+
+  m_layoutOrder = std::move(previousOrder);
+  return false;
 }
 
 bool ModsIndex::saveToStore() {
@@ -223,8 +307,8 @@ bool ModsIndex::saveToStore() {
   m_store->setValue("mods", mods);
 
   QVariantList savedOrder;
-  for (const auto& mod : m_modsList)
-    savedOrder.append(QString::fromStdString(mod.id));
+  for (const auto& item : m_layoutOrder)
+    savedOrder.append(QString::fromStdString(item.toStorageString()));
   m_store->setValue(STK_MODS_ORDER, savedOrder);
 
   QVariantList savedFolders;
@@ -655,6 +739,7 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path,
     onlineId
   };
   m_modsList.push_back(mod);
+  m_layoutOrder.push_back({LayoutItem::Type::Mod, mod.id});
 
   emit modInstalled(mod);
   return mod;
@@ -683,6 +768,7 @@ ModsIndex::Mod ModsIndex::installMod(const Mod& mod) {
   newMod.id = id;
   newMod.name += " (Copy)";
   m_modsList.push_back(newMod);
+  m_layoutOrder.push_back({LayoutItem::Type::Mod, newMod.id});
   emit modInstalled(newMod);
   return newMod;
 }
@@ -699,6 +785,19 @@ void ModsIndex::removeMod(Mod& mod) {
   for (auto& folder : m_modFolders) {
     std::erase(folder.modIds, modId);
   }
+  std::erase_if(m_layoutOrder, [&modId](const LayoutItem& item) {
+    return item.type == LayoutItem::Type::Mod && item.id == modId;
+  });
+  std::vector<std::string> removedFolderIds;
+  for (const auto& folder : m_modFolders) {
+    if (folder.modIds.empty())
+      removedFolderIds.push_back(folder.id);
+  }
+  std::erase_if(m_layoutOrder, [&removedFolderIds](const LayoutItem& item) {
+    return item.type == LayoutItem::Type::Folder &&
+           std::find(removedFolderIds.begin(), removedFolderIds.end(),
+                     item.id) != removedFolderIds.end();
+  });
   std::erase_if(m_modFolders, [](const ModFolder& folder) {
     return folder.modIds.empty();
   });

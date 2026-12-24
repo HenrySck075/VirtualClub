@@ -26,6 +26,7 @@
 #include "utils/ProfileSettings.hpp"
 #include "utils/ProfileSingleApp.hpp"
 #include "utils/ModIndex.hpp"
+#include "utils/CompatMigration.hpp"
 #include "utils/SessionManager.hpp"
 #include "utils/i18n.hpp"
 #include "utils/macros.h"
@@ -283,6 +284,10 @@ int main(int argc, char *argv[]) {
       if (app.notifyPrimaryInstance(app.arguments())) {
         return 0; // Terminate secondary instance cleanly
       }
+  }
+
+  if (!performCompatMigration()) {
+    qWarning() << "Could not migrate profile compatibility data.";
   }
 
   if (!qsettings.contains(GSTK_STORAGE_PATH)) {

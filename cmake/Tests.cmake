@@ -48,6 +48,7 @@ if(BUILD_TESTING)
     tests/main.cpp
     tests/ModIndexTests.cpp
     tests/VFSPathResolverTests.cpp
+    src/utils/CompatMigration.cpp
     src/utils/ModIndex.cpp
     src/utils/YamlSettings.cpp
     src/utils/ProfileSettings.cpp

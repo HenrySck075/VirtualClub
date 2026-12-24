@@ -37,7 +37,7 @@ private:
   void createFolderFromSelection();
   void showFolderPopup(const ModsIndex::ModFolder& folder,
                        ModIconWidget* folderIcon);
-  void handleModMoveRequest(const QString& modId, const QString& targetModId,
+  void handleModMoveRequest(const QString& itemRef, const QString& targetRef,
                             bool insertAfter);
   void openModInfo(const ModsIndex::Mod& mod);
 

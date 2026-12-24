@@ -126,7 +126,7 @@ public:
 
     // Windows icons are typically fixed in size inside a grid
     setFixedSize(80, 90);
-    setAcceptDrops(!folder);
+    setAcceptDrops(!singleSelect);
 
     setToolTip(label);
   }
@@ -311,6 +311,7 @@ protected:
   void mousePressEvent(QMouseEvent *event) override {
     if (event->button() == Qt::LeftButton) {
       m_dragStartPosition = event->position().toPoint();
+      m_dragStarted = false;
       if (m_isFolder) {
         event->accept();
         return;
@@ -335,30 +336,33 @@ protected:
   }
   void mouseReleaseEvent(QMouseEvent *event) override {
     if (m_isFolder && event->button() == Qt::LeftButton &&
-        rect().contains(event->position().toPoint())) {
+        !m_dragStarted && rect().contains(event->position().toPoint())) {
       emit folderClicked();
       event->accept();
       return;
     }
+    m_dragStarted = false;
     QWidget::mouseReleaseEvent(event);
   }
   void mouseMoveEvent(QMouseEvent *event) override {
-    if (m_isFolder || !(event->buttons() & Qt::LeftButton) ||
+    if (m_singleSelect || !(event->buttons() & Qt::LeftButton) ||
         (event->position().toPoint() - m_dragStartPosition).manhattanLength() <
             QApplication::startDragDistance()) {
       QWidget::mouseMoveEvent(event);
       return;
     }
 
-    const QString modId = property("modId").toString();
-    if (modId.isEmpty()) {
+    const QString layoutRef = property("layoutRef").toString();
+    if (layoutRef.isEmpty()) {
       QWidget::mouseMoveEvent(event);
       return;
     }
 
+    m_dragStarted = true;
     auto *drag = new QDrag(this);
     auto *mimeData = new QMimeData();
-    mimeData->setText(modId);
+    mimeData->setData("application/x-virtualclub-layout-item",
+                      layoutRef.toUtf8());
     drag->setMimeData(mimeData);
     drag->setPixmap(grab());
     drag->setHotSpot(event->position().toPoint());
@@ -369,21 +373,19 @@ protected:
     auto *sourceWidget = qobject_cast<QWidget *>(event->source());
     if (sourceWidget && sourceWidget != this &&
         sourceWidget->parentWidget() == parentWidget() &&
-        event->mimeData()->hasText()) {
+        event->mimeData()->hasFormat(
+            "application/x-virtualclub-layout-item")) {
       event->acceptProposedAction();
       return;
     }
     event->ignore();
   }
   void dropEvent(QDropEvent *event) override {
-    const auto targetModId = property("modId").toString();
-    if (m_isFolder || targetModId.isEmpty() || !event->mimeData()->hasText()) {
-      event->ignore();
-      return;
-    }
-
-    const auto sourceModId = event->mimeData()->text();
-    if (sourceModId == targetModId) {
+    const auto targetRef = property("layoutRef").toString();
+    const auto sourceRef = QString::fromUtf8(
+        event->mimeData()->data("application/x-virtualclub-layout-item"));
+    if (targetRef.isEmpty() || sourceRef.isEmpty() ||
+        sourceRef == targetRef) {
       event->ignore();
       return;
     }
@@ -391,7 +393,7 @@ protected:
     const bool insertAfter = event->position().x() >= width() / 2;
     event->setDropAction(Qt::MoveAction);
     event->accept();
-    emit moveRequested(sourceModId, targetModId, insertAfter);
+    emit moveRequested(sourceRef, targetRef, insertAfter);
   }
   void mouseDoubleClickEvent(QMouseEvent *event) override {
     if (event->button() == Qt::LeftButton) {
@@ -410,6 +412,7 @@ private:
   bool m_isSelected = false;
   bool m_isFolder = false;
   bool m_singleSelect = false;
+  bool m_dragStarted = false;
   QPoint m_dragStartPosition;
 
   // putting this here for now
@@ -662,42 +665,49 @@ void ModsScreen::rebuildModItems() {
 
   const auto& mods = ModsIndex::get()->getMods();
   const auto& folders = ModsIndex::get()->getModFolders();
-  std::vector<std::string> shownFolderIds;
-  for (const auto& mod : mods) {
-    const auto folderIt = std::find_if(
-        folders.begin(), folders.end(), [&mod](const ModsIndex::ModFolder& folder) {
-          return std::find(folder.modIds.begin(), folder.modIds.end(), mod.id) !=
-                 folder.modIds.end();
-        });
-    if (folderIt != folders.end()) {
-      if (std::find(shownFolderIds.begin(), shownFolderIds.end(),
-                    folderIt->id) == shownFolderIds.end()) {
-        shownFolderIds.push_back(folderIt->id);
-        QVector<QPixmap> folderIcons;
-        for (const auto& folderModId : folderIt->modIds) {
-          const auto folderModIt =
-              std::find_if(mods.begin(), mods.end(), [&folderModId](const auto& item) {
-                return item.id == folderModId;
-              });
-          if (folderModIt != mods.end() && folderIcons.size() < 3)
-            folderIcons.append(QPixmap(folderModIt->getIconPath().c_str()));
-        }
-
-        auto* icon = new ModIconWidget(
-            {}, QString::fromStdString(folderIt->name),
-            m_modIconGrid->contentWidget(), true);
-        icon->setFolderIcons(folderIcons);
-        connect(icon, &ModIconWidget::folderClicked, this,
-                [this, folder = *folderIt, icon]() {
-                  showFolderPopup(folder, icon);
-                });
-        m_modIconGrid->flowLayout()->addWidget(icon);
-      }
+  for (const auto& item : ModsIndex::get()->getLayoutOrder()) {
+    if (item.type == ModsIndex::LayoutItem::Type::Mod) {
+      const auto modIt = std::find_if(
+          mods.begin(), mods.end(),
+          [&item](const ModsIndex::Mod& mod) { return mod.id == item.id; });
+      if (modIt != mods.end())
+        m_modIconGrid->flowLayout()->addWidget(
+            createModIcon(*modIt, m_modIconGrid->contentWidget()));
       continue;
     }
 
-    m_modIconGrid->flowLayout()->addWidget(
-        createModIcon(mod, m_modIconGrid->contentWidget()));
+    const auto folderIt = std::find_if(
+        folders.begin(), folders.end(),
+        [&item](const ModsIndex::ModFolder& folder) {
+          return folder.id == item.id;
+        });
+    if (folderIt == folders.end())
+      continue;
+
+    QVector<QPixmap> folderIcons;
+    for (const auto& folderModId : folderIt->modIds) {
+      const auto folderModIt =
+          std::find_if(mods.begin(), mods.end(), [&folderModId](const auto& mod) {
+            return mod.id == folderModId;
+          });
+      if (folderModIt != mods.end() && folderIcons.size() < 3)
+        folderIcons.append(QPixmap(folderModIt->getIconPath().c_str()));
+    }
+
+    auto* icon = new ModIconWidget(
+        {}, QString::fromStdString(folderIt->name),
+        m_modIconGrid->contentWidget(), true);
+    icon->setProperty(
+        "layoutRef",
+        QString::fromStdString(item.toStorageString()));
+    icon->setFolderIcons(folderIcons);
+    connect(icon, &ModIconWidget::folderClicked, this,
+            [this, folder = *folderIt, icon]() {
+              showFolderPopup(folder, icon);
+            });
+    connect(icon, &ModIconWidget::moveRequested, this,
+            &ModsScreen::handleModMoveRequest);
+    m_modIconGrid->flowLayout()->addWidget(icon);
   }
 
   updateModsCountLabel();
@@ -711,6 +721,11 @@ ModIconWidget* ModsScreen::createModIcon(const ModsIndex::Mod& mod,
                                  QString::fromStdString(mod.name), parent,
                                  false, folderPopup != nullptr);
   icon->setProperty("modId", QString::fromStdString(mod.id));
+  icon->setProperty(
+      "layoutRef",
+      QString::fromStdString(
+          ModsIndex::LayoutItem{ModsIndex::LayoutItem::Type::Mod, mod.id}
+              .toStorageString()));
   connect(icon, &ModIconWidget::deselectOtherIconsEvent, this,
           [parent](ModIconWidget* selectedItem) {
             deselectOtherIcons(parent->layout(), selectedItem);
@@ -867,33 +882,20 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
   menu->show();
 }
 
-void ModsScreen::handleModMoveRequest(const QString& modId,
-                                      const QString& targetModId,
+void ModsScreen::handleModMoveRequest(const QString& itemRef,
+                                      const QString& targetRef,
                                       bool insertAfter) {
-  const auto& mods = ModsIndex::get()->getMods();
-  const auto sourceIt =
-      std::find_if(mods.begin(), mods.end(), [&modId](const auto& mod) {
-        return QString::fromStdString(mod.id) == modId;
-      });
-  const auto targetIt =
-      std::find_if(mods.begin(), mods.end(), [&targetModId](const auto& mod) {
-        return QString::fromStdString(mod.id) == targetModId;
-      });
-  if (sourceIt == mods.end() || targetIt == mods.end())
+  const auto item =
+      ModsIndex::LayoutItem::fromStorageString(itemRef.toStdString());
+  const auto target =
+      ModsIndex::LayoutItem::fromStorageString(targetRef.toStdString());
+  if (!item || !target)
     return;
 
-  const auto sourceIndex =
-      static_cast<std::size_t>(std::distance(mods.begin(), sourceIt));
-  const auto targetIndex =
-      static_cast<std::size_t>(std::distance(mods.begin(), targetIt));
-  std::size_t destinationIndex = targetIndex + (insertAfter ? 1 : 0);
-  if (sourceIndex < destinationIndex)
-    --destinationIndex;
-
-  if (!ModsIndex::get()->moveMod(modId.toStdString(), destinationIndex)) {
+  if (!ModsIndex::get()->moveLayoutItem(*item, *target, insertAfter)) {
     Dialog::showActionDialog(
-        getMainWindow(), tr("Could not save mod order"),
-        tr("The mod order could not be saved."), QString(),
+        getMainWindow(), tr("Could not save item order"),
+        tr("The item order could not be saved."), QString(),
         Dialog::DialogType::Confirm);
   }
   rebuildModItems();

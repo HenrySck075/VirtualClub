@@ -43,6 +43,28 @@ public:
     std::vector<std::string> modIds;
   };
 
+  struct LayoutItem {
+    enum class Type { Mod, Folder };
+
+    Type type;
+    std::string id;
+
+    std::string toStorageString() const {
+      return (type == Type::Mod ? "mod:" : "folder:") + id;
+    }
+
+    static std::optional<LayoutItem> fromStorageString(
+        const std::string& value) {
+      if (value.starts_with("mod:") && value.size() > 4)
+        return LayoutItem{Type::Mod, value.substr(4)};
+      if (value.starts_with("folder:") && value.size() > 7)
+        return LayoutItem{Type::Folder, value.substr(7)};
+      return std::nullopt;
+    }
+
+    bool operator==(const LayoutItem& other) const = default;
+  };
+
   enum class IconSource {
     WindowIcon,
     MenuLogo,
@@ -63,6 +85,7 @@ private:
   std::shared_ptr<YamlSettings> m_store;
   std::vector<Mod> m_modsList;
   std::vector<ModFolder> m_modFolders;
+  std::vector<LayoutItem> m_layoutOrder;
   bool saveToStore();
 
 public:
@@ -85,10 +108,12 @@ signals:
 public:
   const std::vector<Mod>& getMods();
   const std::vector<ModFolder>& getModFolders() const;
+  const std::vector<LayoutItem>& getLayoutOrder() const;
   bool createModFolder(const std::string& name,
                        const std::vector<std::string>& modIds);
   bool renameModFolder(const std::string& folderId, const std::string& name);
-  bool moveMod(const std::string& modId, std::size_t newIndex);
+  bool moveLayoutItem(const LayoutItem& item, const LayoutItem& target,
+                      bool insertAfter);
   // Install a mod from a directory.
   Mod installMod(std::filesystem::path path, const std::string& onlineId = {},
                  IconResolver iconResolver = {});
