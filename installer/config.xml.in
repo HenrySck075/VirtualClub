@@ -5,7 +5,7 @@
     <Title>VirtualClub Setup</Title>
     <Publisher>HenrySck075</Publisher>
     <ProductUrl>https://github.com/HenrySck075/VirtualClub</ProductUrl>
-    <TargetDir>@ApplicationDir@/VirtualClub</TargetDir>
+    <TargetDir>@ApplicationsDir@/VirtualClub</TargetDir>
     <StartMenuDir>VirtualClub</StartMenuDir>
     <MaintenanceToolName>VirtualClubMaintenanceTool</MaintenanceToolName>
     <RunProgram>@TargetDir@/@APPLICATION@</RunProgram>
