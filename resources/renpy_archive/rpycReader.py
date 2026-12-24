@@ -6,12 +6,15 @@ import pickle
 import io
 import sys
 
-DEBUG = False
+DEBUG = True
 
 
 def _debug(*values):
     if DEBUG:
         print("[rpycReader]", *values, file=sys.stderr)
+
+def _debug2(*values):
+    print("[rpycReader]", *values)
 
 
 class PyExpr(str):
@@ -182,7 +185,7 @@ def walk_and_inspect(statements):
     for stmt in statements:
         node_type = type(stmt).__name__
 
-        _debug("statement:", stmt)
+        _debug2("statement:", stmt)
         
         # If it's an Init wrapper, dive into its internal statement block
         #if node_type == "Init" and hasattr(stmt, 'block'):
@@ -199,12 +202,12 @@ def walk_and_inspect(statements):
                 _debug("first code metadata:", code_str.__dict__)
                 one = False
             
-            _debug(f"[{node_type}] {varname} = {code_str}")
+            _debug2(f"[{node_type}] {varname} = {code_str}")
             
         elif node_type == "Python":
             code_obj = getattr(stmt, 'code', None)
             code_str = getattr(code_obj, 'source', str(code_obj))
-            _debug(f"[Python] {code_str.strip()}")
+            _debug2(f"[Python] {code_str.strip()}")
 
 def get_rpyc_statements(unpickled_data):
     if isinstance(unpickled_data, tuple) and len(unpickled_data) == 2:
@@ -214,9 +217,10 @@ def get_rpyc_statements(unpickled_data):
 
     return statements if isinstance(statements, list) else [statements]
 
+# lookup_defines got its logs removed because its noisy
+# VERY noisy in fact, it fills the entire tmux buffer in one go
 def lookup_defines(stmts, requested_defines):
     defines = {}
-    _debug("looking up defines:", requested_defines)
 
     for statement in stmts:
         node_type = type(statement).__name__
@@ -236,17 +240,20 @@ def lookup_defines(stmts, requested_defines):
                     _debug("evaluating define:", varname, "=", code_str)
 
                     defines[(store+"." if store != "" else "")+varname] = eval(code_str) # bit scary but what am i supposed to do
-    _debug("resolved defines:", defines)
     return defines
 
 def _is_image_path(value):
+    _debug("checking image path:", repr(value))
     if not isinstance(value, str) or not value:
         return False
-    return os.path.splitext(value)[1].lower() in (
+    result = os.path.splitext(value)[1].lower() in (
         ".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp", ".gif"
     )
+    _debug("image path result:", result, "for:", repr(value))
+    return result
 
 def _evaluate_string_expression(source):
+    _debug("evaluating string expression:", repr(source))
     try:
         expression = ast.parse(source, mode="eval").body
 
@@ -259,20 +266,29 @@ def _evaluate_string_expression(source):
                 return left + right
             raise ValueError("Not a string literal expression")
 
-        return evaluate(expression)
-    except (SyntaxError, ValueError):
+        result = evaluate(expression)
+        _debug("evaluated string expression:", repr(source), "=>", repr(result))
+        return result
+    except (SyntaxError, ValueError) as error:
+        _debug("string expression evaluation failed:", repr(source),
+               "error:", type(error).__name__, str(error))
         return None
 
 def _find_image_path_statement(value, seen):
     if isinstance(value, str):
-        return value if _is_image_path(value) else None
+        path = value if _is_image_path(value) else None
+        _debug("ATL path candidate:", repr(value), "=>", repr(path))
+        return path
     if value is None or isinstance(value, (bytes, int, float, bool)):
+        _debug("ATL skipping primitive:", repr(value))
         return None
 
     identity = id(value)
     if identity in seen:
+        _debug("ATL cycle or duplicate skipped:", repr(value))
         return None
     seen.add(identity)
+    _debug("ATL scanning:", repr(value))
 
     if isinstance(value, dict):
         children = value.values()
@@ -287,11 +303,35 @@ def _find_image_path_statement(value, seen):
     for child in children:
         path = _find_image_path_statement(child, seen)
         if path is not None:
+            _debug("ATL found image path:", repr(path))
             return path
+    _debug("ATL scan completed with no image path:", repr(value))
+    return None
+
+# RawMultipurpose nodes
+def _find_image_path_from_atl_statements(statements, seen):
+    if not isinstance(statements, (list, tuple)):
+        _debug("ATL statements are not a list or tuple:", repr(statements))
+        return None
+
+    for stmt in statements:
+        path = None
+        if stmt.__class__.__name__ == "RawMultipurpose":
+            exprs = getattr(stmt, "expressions", [])
+            for expr in exprs: # expr is tuple of (value, ?)
+                value = eval(expr[0], {}, {}) # expecting primitives
+                path = _find_image_path_statement(value, seen)
+                if path is not None: break
+        if path is not None:
+            _debug("ATL found image path from statement:", repr(path))
+            return path
+    _debug("ATL no image path found in statements:", repr(statements))
     return None
 
 def find_menu_logo_path(stmts):
-    _debug("searching script statements for menu_logo image")
+    _debug("searching script statements for menu_logo image:",
+           "root type:", type(stmts).__name__,
+           "root size:", len(stmts) if isinstance(stmts, (list, tuple, dict, set)) else "n/a")
     seen = set()
 
     def find_image(node):
@@ -299,46 +339,73 @@ def find_menu_logo_path(stmts):
             return None
         identity = id(node)
         if identity in seen:
+            _debug("menu_logo traversal cycle or duplicate skipped:",
+                   repr(node))
             return None
         seen.add(identity)
 
         if isinstance(node, dict):
             children = node.values()
+            _debug("menu_logo traversing dict:", "size:", len(node), repr(node))
         elif isinstance(node, (list, tuple, set)):
             children = node
+            _debug("menu_logo traversing",
+                   type(node).__name__, "size:", len(node), repr(node))
         else:
             attributes = getattr(node, "__dict__", None)
             if not isinstance(attributes, dict):
+                _debug("menu_logo traversal has no attributes:", repr(node))
                 return None
-            children = attributes.values()
+            _debug("menu_logo traversing object:", node.__class__.__name__,
+                   "attributes:", len(attributes), repr(node))
 
-            if (type(node).__name__ == "Image"
-                    and getattr(node, "imgname", None) == "menu_logo"):
+            children = []
+            if (node.__class__.__name__ == "Image"
+                    and getattr(node, "imgname", ("",))[0] == "menu_logo"):
+                _debug("found menu_logo Image node:", repr(node))
                 code = getattr(node, "code", None)
                 source = getattr(code, "source", None)
+                _debug("menu_logo Image code:",
+                       "code type:", type(code).__name__,
+                       "source type:", type(source).__name__,
+                       "source:", repr(source))
                 if isinstance(source, str):
                     candidate = _evaluate_string_expression(source)
                     if _is_image_path(candidate):
                         _debug("found menu logo from image expression:", candidate)
                         return candidate
+                    _debug("menu_logo image expression is not an image path:",
+                           repr(candidate))
 
                 atlBlock = getattr(node, "atl", None)
+                _debug("menu_logo Image ATL:",
+                       "atl type:", type(atlBlock).__name__,
+                       "has statements:",
+                       hasattr(atlBlock, "statements") if atlBlock is not None else False)
                 if atlBlock is not None:
-                    path = _find_image_path_statement(
-                        getattr(atlBlock, "statements", None), set())
+                    path = _find_image_path_from_atl_statements(
+                        getattr(atlBlock, "statements", []), set())
                 else:
                     path = None
                 if path is not None:
                     _debug("found menu logo from ATL block:", path)
                     return path
+                _debug("menu_logo Image had no usable code or ATL path")
+            else:
+                children = attributes.values()
 
         for child in children:
             path = find_image(child)
             if path is not None:
+                _debug("menu_logo traversal returning path:", repr(path),
+                       "from:", repr(node))
                 return path
+        _debug("menu_logo traversal completed for:", repr(node))
         return None
 
-    return find_image(stmts)
+    result = find_image(stmts)
+    _debug("menu_logo search finished:", repr(result))
+    return result
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
@@ -351,4 +418,5 @@ if __name__ == "__main__":
     
     print(f"Unpickled {len(statements)} top-level statements from {rpyc_path}.")
     
-    walk_and_inspect(statements)
+    #walk_and_inspect(statements)
+    find_menu_logo_path(statements)
