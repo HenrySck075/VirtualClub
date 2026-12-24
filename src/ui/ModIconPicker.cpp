@@ -45,6 +45,7 @@ QString iconLabel(const ModsIndex::IconCandidate& candidate) {
 }
 
 class ModIconPickerContent final : public DialogContent {
+  Q_OBJECT;
 public:
   ModIconPickerContent(const std::vector<ModsIndex::IconCandidate>& candidates,
                        std::size_t defaultIndex,
@@ -162,3 +163,5 @@ ModsIndex::IconResolver ModIconPicker::makeResolver() {
     return future;
   };
 }
+
+#include "ModIconPicker.moc"

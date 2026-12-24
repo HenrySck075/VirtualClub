@@ -4,6 +4,7 @@
 #include "utils/ModIndex.hpp"
 
 namespace ModIconPicker {
+  Q_NAMESPACE;
 
 ModsIndex::IconResolver makeResolver();
 
