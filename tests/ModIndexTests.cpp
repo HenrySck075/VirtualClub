@@ -117,11 +117,17 @@ void ModIndexTests::createsAndPersistsModFolders() {
     QCOMPARE(index.getModFolders()[0].name, std::string("Favorites"));
     QCOMPARE(index.getModFolders()[0].modIds.size(), 2u);
     QVERIFY(!index.createModFolder("Overlapping", {"beta", "gamma"}));
+    const auto folderId = index.getModFolders()[0].id;
+    QVERIFY(index.renameModFolder(folderId, "  Archived  "));
+    QCOMPARE(index.getModFolders()[0].name, std::string("Archived"));
+    QVERIFY(!index.renameModFolder(folderId, "  "));
+    QVERIFY(!index.renameModFolder("missing", "Renamed"));
   }
 
   {
     ModsIndex reloaded(storePath);
     QCOMPARE(reloaded.getModFolders().size(), 1u);
+    QCOMPARE(reloaded.getModFolders()[0].name, std::string("Archived"));
     QCOMPARE(reloaded.getModFolders()[0].modIds[0], std::string("alpha"));
     QCOMPARE(reloaded.getModFolders()[0].modIds[1], std::string("beta"));
 

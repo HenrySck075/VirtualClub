@@ -15,6 +15,7 @@
 #include "ui/IconButton.hpp"
 #include "ui/ImageLoadingWidget.hpp"
 #include "ui/MESWidgets.hpp"
+#include "ui/ModIconPicker.hpp"
 #include "ui/PixmapWidget.hpp"
 #include "utils/FlowLayout.hpp"
 #include "utils/LucideIcons.hpp"
@@ -514,8 +515,13 @@ public:
       self->m_cancelButton->setEnabled(false);
       self->setAllowClosing(false);
       self->m_statusLabel->setText(tr("Extracting mod..."));
+      auto iconResolver =
+          QSettings().value(GSTK_DISABLE_MOD_ICON_DIALOG, false).toBool()
+              ? ModsIndex::IconResolver{}
+              : ModIconPicker::makeResolver();
       QThreadPool::globalInstance()->start(
-          [self, filePath, fallbackRoute, modName, installedName, onlineId]() {
+          [self, filePath, fallbackRoute, modName, installedName, onlineId,
+           iconResolver = std::move(iconResolver)]() mutable {
         const auto storagePath = QSettings().value(GSTK_STORAGE_PATH).toString();
         QDir storageDir(storagePath);
         if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
@@ -541,7 +547,7 @@ public:
                     },
                     Qt::QueuedConnection);
               },
-              onlineId);
+              onlineId, std::move(iconResolver));
 
           if (!result.installed) {
             QMetaObject::invokeMethod(qApp, [self, extractDir]() {

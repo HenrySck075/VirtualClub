@@ -7,6 +7,8 @@
 #include <iterator>
 #include <limits>
 #include <QStandardPaths>
+#include <QCoreApplication>
+#include <QThread>
 #include <QUuid>
 #include <qsettings.h>
 #include <stdexcept>
@@ -152,6 +154,29 @@ bool ModsIndex::createModFolder(const std::string& name,
     return true;
 
   m_modFolders.pop_back();
+  return false;
+}
+
+bool ModsIndex::renameModFolder(const std::string& folderId,
+                                const std::string& name) {
+  const auto folderName = QString::fromStdString(name).trimmed();
+  if (folderName.isEmpty())
+    return false;
+
+  const auto folderIt =
+      std::find_if(m_modFolders.begin(), m_modFolders.end(),
+                   [&folderId](const ModFolder& folder) {
+                     return folder.id == folderId;
+                   });
+  if (folderIt == m_modFolders.end())
+    return false;
+
+  const auto previousName = folderIt->name;
+  folderIt->name = folderName.toStdString();
+  if (saveToStore())
+    return true;
+
+  folderIt->name = previousName;
   return false;
 }
 
@@ -377,45 +402,44 @@ std::string ModsIndex::Mod::getIconPath() const {
 };
 
 ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path,
-                                     const std::string& onlineId) {
+                                     const std::string& onlineId,
+                                     IconResolver iconResolver) {
   // installMod() may be invoked by a QThreadPool worker. pybind11 objects
   // require an active GIL whenever they are created or destroyed.
-  py::gil_scoped_acquire gil;
+  std::string name;
+  std::string version;
+  std::string buildId;
+  const std::string id = generate_uuid_v4();
+  bool iconWritten = false;
+  std::vector<IconCandidate> iconCandidates;
+  std::size_t defaultIconIndex = 0;
 
-  auto settings = ProfileSettings::get();
-  auto modGameDir = path / "game";
-  auto baseGameDir = std::filesystem::path(settings->value(STK_BASEPATH).toString().toStdString()) / "game";
+  {
+    py::gil_scoped_acquire gil;
+    auto settings = ProfileSettings::get();
+    auto modGameDir = path / "game";
+    auto baseGameDir =
+        std::filesystem::path(settings->value(STK_BASEPATH).toString().toStdString()) /
+        "game";
 
+    auto readGameFile = [&modGameDir, &baseGameDir](const std::string& filepath) {
+      return ArchiveReader::readGameFile({modGameDir, baseGameDir}, filepath);
+    };
+    auto optionsRpyc = readGameFile("options.rpyc");
+    if (optionsRpyc.is_none()) {
+      qWarning() << "ModsIndex::installMod: options.rpyc not found";
+      throw std::runtime_error("Could not find options.rpyc in mod or base game.");
+    }
 
-  auto readGameFile = [&modGameDir, &baseGameDir](const std::string& filepath) {
-    return ArchiveReader::readGameFile({modGameDir, baseGameDir}, filepath);
-  };
-  auto optionsRpyc = readGameFile("options.rpyc");
-  // by standard this shouldnt be none, but if will be here just in case my ported logic has a flaw idk
-  if (optionsRpyc.is_none()) {
-    qWarning() << "ModsIndex::installMod: options.rpyc not found";
-    throw std::runtime_error("Could not find options.rpyc in mod or base game.");
-  }
-  
+    auto rpycReaderModule = ArchiveReader::rpycReaderModule();
+    py::list statements;
+    if (ArchiveReader::readGameFile({modGameDir}, "options.rpyc").is_none()) {
+      auto baseStatements = rpycReaderModule.attr("get_rpyc_statements")(
+          rpycReaderModule.attr("peek_rpyc")(optionsRpyc));
+      statements.attr("extend")(baseStatements);
+    }
+    statements.attr("extend")(ArchiveReader::parseGameScripts({modGameDir}));
 
-  auto rpycReaderModule = ArchiveReader::rpycReaderModule();
-  py::list statements;
-  if (ArchiveReader::readGameFile({modGameDir}, "options.rpyc").is_none()) {
-    auto baseStatements = rpycReaderModule.attr("get_rpyc_statements")(
-        rpycReaderModule.attr("peek_rpyc")(optionsRpyc));
-    statements.attr("extend")(baseStatements);
-  }
-  statements.attr("extend")(
-      ArchiveReader::parseGameScripts({modGameDir}));
-
-  /*
-  std::unordered_map<std::string, std::vector<std::string>> requestedDefines {
-    {"config", { "name", "window_icon", "version", "save_directory" }},
-    {"build",  {"name"}}
-  };
-  */
-
-  // this code is responsible for banning msvc from being used to build the app.
 #define PYDICT_INIT(...) ({\
     py::dict ret;\
     __VA_ARGS__\
@@ -432,93 +456,193 @@ ModsIndex::Mod ModsIndex::installMod(std::filesystem::path path,
     ret2;\
   })
 
-  py::dict requestedDefines = PYDICT_INIT(
-    PYDICT_ARG("config", PYLIST_INIT("name", "window_icon", "version", "save_directory"))
-    PYDICT_ARG("build", PYLIST_INIT("name"))
-  );
+    py::dict requestedDefines = PYDICT_INIT(
+      PYDICT_ARG("config", PYLIST_INIT("name", "window_icon", "version", "save_directory"))
+      PYDICT_ARG("build", PYLIST_INIT("name"))
+    );
+    auto defines = rpycReaderModule.attr("lookup_defines")(statements, requestedDefines)
+                        .cast<py::dict>();
 
-  auto defines = rpycReaderModule.attr("lookup_defines")(statements, requestedDefines).cast<py::dict>();
+    name = defines.contains("config.name")
+               ? defines["config.name"].cast<std::string>()
+               : "Doki Doki Modding Club!";
+    version = defines.contains("config.version")
+                  ? defines["config.version"].cast<std::string>()
+                  : "1.0.0";
+    std::string icon =
+        defines.contains("config.window_icon")
+            ? defines["config.window_icon"].cast<py::str>().attr("removeprefix")("/")
+                  .cast<std::string>()
+            : "";
+    buildId = defines.contains("build.name")
+                  ? defines["build.name"].cast<std::string>()
+                  : "DDLC";
 
-  std::string name = defines.contains("config.name") ? defines["config.name"].cast<std::string>() : "Doki Doki Modding Club!";
-  std::string version = defines.contains("config.version") ? defines["config.version"].cast<std::string>() : "1.0.0";
-  std::string icon = defines.contains("config.window_icon") ? defines["config.window_icon"].cast<py::str>().attr("removeprefix")("/").cast<std::string>() : "";
-  std::string buildId = defines.contains("build.name") ? defines["build.name"].cast<std::string>() : "DDLC";
-  std::string saveDirectory = defines.contains("config.save_directory") ? defines["config.save_directory"].cast<std::string>() : "DDLC";
-
-  py::object iconContentPy = py::none();
-  bool iconFallsBackToBase = false;
-  bool usingMenuLogo = false;
-  if (settings->value(STK_BASEGAMEID).toString() == "DDLC") {
-    // This assumes the mod makes minimal main-menu changes from DDLC Mod Template 2.0.
-    auto menuLogoPath = rpycReaderModule.attr("find_menu_logo_path")(statements);
-    qDebug() << "ModsIndex::installMod: menu logo path:" << menuLogoPath;
-    if (!menuLogoPath.is_none()) {
-      auto candidate = py::cast<std::string>(menuLogoPath);
-      if (candidate.starts_with("/"))
-        candidate.erase(0, 1);
-      auto candidateContent = ArchiveReader::readGameFile({modGameDir}, candidate);
-      bool candidateFallsBackToBase = false;
-      if (candidateContent.is_none()) {
-        candidateContent = ArchiveReader::readGameFile({baseGameDir}, candidate);
-        candidateFallsBackToBase = !candidateContent.is_none();
+    if (!iconResolver) {
+      py::object iconContentPy = py::none();
+      bool iconFallsBackToBase = false;
+      bool usingMenuLogo = false;
+      if (settings->value(STK_BASEGAMEID).toString() == "DDLC") {
+        auto menuLogoPath = rpycReaderModule.attr("find_menu_logo_path")(statements);
+        qDebug() << "ModsIndex::installMod: menu logo path:" << menuLogoPath;
+        if (!menuLogoPath.is_none()) {
+          auto candidate = py::cast<std::string>(menuLogoPath);
+          if (candidate.starts_with("/"))
+            candidate.erase(0, 1);
+          auto candidateContent = ArchiveReader::readGameFile({modGameDir}, candidate);
+          bool candidateFallsBackToBase = false;
+          if (candidateContent.is_none()) {
+            candidateContent = ArchiveReader::readGameFile({baseGameDir}, candidate);
+            candidateFallsBackToBase = !candidateContent.is_none();
+          }
+          if (!candidateContent.is_none()) {
+            icon = std::move(candidate);
+            usingMenuLogo = true;
+            iconContentPy = std::move(candidateContent);
+            iconFallsBackToBase = candidateFallsBackToBase;
+          }
+        }
       }
-      if (!candidateContent.is_none()) {
-        icon = std::move(candidate);
-        usingMenuLogo = true;
-        // Use the mod's selected logo rather than the base executable's icon.
-        // The extracted bytes are read below after the existing icon fallback.
-        iconContentPy = std::move(candidateContent);
-        iconFallsBackToBase = candidateFallsBackToBase;
+
+      if (!icon.empty() && iconContentPy.is_none()) {
+        iconContentPy = ArchiveReader::readGameFile({modGameDir}, icon);
+        if (iconContentPy.is_none()) {
+          iconContentPy = ArchiveReader::readGameFile({baseGameDir}, icon);
+          iconFallsBackToBase = !iconContentPy.is_none();
+        }
       }
-    }
-  }
 
-  std::string id = generate_uuid_v4();
-  
-
-  if (!icon.empty()) {
-    if (iconContentPy.is_none()) {
-      iconContentPy = ArchiveReader::readGameFile({modGameDir}, icon);
-      if (iconContentPy.is_none()) {
-        iconContentPy = ArchiveReader::readGameFile({baseGameDir}, icon);
-        iconFallsBackToBase = !iconContentPy.is_none();
+      if (iconFallsBackToBase && !usingMenuLogo) {
+        const auto executableIcon = ExecutableIcon::extractWindowsExecutableIcon(
+            path / (buildId + ".exe"));
+        if (!executableIcon.isEmpty() &&
+            executableIcon.size() <= std::numeric_limits<int>::max()) {
+          try {
+            writeIcons(id, reinterpret_cast<const unsigned char*>(executableIcon.constData()),
+                       static_cast<int>(executableIcon.size()));
+            iconWritten = true;
+          } catch (const std::exception& error) {
+            qWarning() << "ModsIndex::installMod: could not write executable icon for mod"
+                       << QString::fromStdString(name) << ":" << error.what();
+          }
+        }
       }
-    }
-  }
 
-  bool iconWritten = false;
-  if (iconFallsBackToBase && !usingMenuLogo) {
-    const auto executableIcon = ExecutableIcon::extractWindowsExecutableIcon(
-      path / (buildId + ".exe"));
-    if (!executableIcon.isEmpty() &&
-        executableIcon.size() <= std::numeric_limits<int>::max()) {
-      try {
-        writeIcons(id, reinterpret_cast<const unsigned char*>(executableIcon.constData()),
-                   static_cast<int>(executableIcon.size()));
-        iconWritten = true;
-      } catch (const std::exception& error) {
-        qWarning() << "ModsIndex::installMod: could not write executable icon for mod"
-                   << QString::fromStdString(name) << ":" << error.what();
+      if (!iconWritten) {
+        if (iconContentPy.is_none()) {
+          qWarning() << "ModsIndex::installMod: icon content is null for mod"
+                     << QString::fromStdString(name);
+        } else {
+          std::string_view sv = iconContentPy.cast<py::bytes>();
+          const unsigned char* ptr =
+              reinterpret_cast<const unsigned char*>(sv.data());
+          try {
+            writeIcons(id, ptr, static_cast<int>(sv.size()));
+          } catch (const std::exception& error) {
+            qWarning() << "ModsIndex::installMod: could not write icon for mod"
+                       << QString::fromStdString(name) << ":" << error.what();
+          }
+        }
       }
-    }
-  }
-
-  if (!iconWritten) {
-    if (iconContentPy.is_none()) {
-      qWarning() << "ModsIndex::installMod: icon content is null for mod" << QString::fromStdString(name);
     } else {
-      // turn a python bytes to char*
-      std::string_view sv = iconContentPy.cast<py::bytes>(); // ?
-      const unsigned char* ptr = reinterpret_cast<const unsigned char*>(sv.data());
-      try {
-        writeIcons(id, ptr, static_cast<int>(sv.size()));
-      } catch (const std::exception& error) {
-        qWarning() << "ModsIndex::installMod: could not write icon for mod"
-                   << QString::fromStdString(name) << ":" << error.what();
+      auto addCandidate = [&iconCandidates](
+                              const py::object& content, IconSource source,
+                              bool fromBaseGame) -> std::optional<std::size_t> {
+        if (content.is_none())
+          return std::nullopt;
+        const std::string bytes = content.cast<py::bytes>();
+        if (bytes.empty() ||
+            bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+          return std::nullopt;
+        }
+        iconCandidates.push_back({
+            QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())),
+            source,
+            fromBaseGame
+        });
+        return iconCandidates.size() - 1;
+      };
+
+      bool windowIconFallsBackToBase = false;
+      std::optional<std::size_t> windowIconIndex;
+      if (!icon.empty()) {
+        auto windowIconContent = ArchiveReader::readGameFile({modGameDir}, icon);
+        if (windowIconContent.is_none()) {
+          windowIconContent = ArchiveReader::readGameFile({baseGameDir}, icon);
+          windowIconFallsBackToBase = !windowIconContent.is_none();
+        }
+        windowIconIndex = addCandidate(windowIconContent, IconSource::WindowIcon,
+                                       windowIconFallsBackToBase);
       }
+
+      bool usingMenuLogo = false;
+      if (settings->value(STK_BASEGAMEID).toString() == "DDLC") {
+        auto menuLogoPath = rpycReaderModule.attr("find_menu_logo_path")(statements);
+        if (!menuLogoPath.is_none()) {
+          auto candidate = py::cast<std::string>(menuLogoPath);
+          if (candidate.starts_with("/"))
+            candidate.erase(0, 1);
+          auto menuLogoContent = ArchiveReader::readGameFile({modGameDir}, candidate);
+          bool menuLogoFromBaseGame = false;
+          if (menuLogoContent.is_none()) {
+            menuLogoContent = ArchiveReader::readGameFile({baseGameDir}, candidate);
+            menuLogoFromBaseGame = !menuLogoContent.is_none();
+          }
+          if (auto menuLogoIndex = addCandidate(
+                  menuLogoContent, IconSource::MenuLogo, menuLogoFromBaseGame)) {
+            defaultIconIndex = *menuLogoIndex;
+            usingMenuLogo = true;
+          }
+        }
+      }
+
+      const auto executableIcon = ExecutableIcon::extractWindowsExecutableIcon(
+          path / (buildId + ".exe"));
+      if (!executableIcon.isEmpty() &&
+          executableIcon.size() <= std::numeric_limits<int>::max()) {
+        iconCandidates.push_back({
+            executableIcon,
+            IconSource::WindowsExecutable,
+            false
+        });
+        if (windowIconFallsBackToBase && !usingMenuLogo)
+          defaultIconIndex = iconCandidates.size() - 1;
+      }
+      if (windowIconIndex && !usingMenuLogo &&
+          !(windowIconFallsBackToBase &&
+            iconCandidates.size() > *windowIconIndex + 1)) {
+        defaultIconIndex = *windowIconIndex;
+      }
+      if (!iconCandidates.empty() && defaultIconIndex >= iconCandidates.size())
+        defaultIconIndex = 0;
     }
   }
 
+  if (iconResolver && !iconCandidates.empty()) {
+    if (iconCandidates.size() > 1) {
+      if (QCoreApplication::instance() &&
+          QThread::currentThread() == QCoreApplication::instance()->thread()) {
+        throw std::logic_error(
+            "The icon resolver must be used from a worker thread.");
+      }
+      auto future = iconResolver(iconCandidates, defaultIconIndex);
+      future.waitForFinished();
+      const auto selectedIndex = future.result();
+      if (selectedIndex) {
+        if (*selectedIndex >= iconCandidates.size())
+          throw std::out_of_range("The icon resolver selected an invalid candidate.");
+        defaultIconIndex = *selectedIndex;
+      }
+    }
+    const auto& selectedIcon = iconCandidates.at(defaultIconIndex).imageData;
+    try {
+      writeIcons(id, reinterpret_cast<const unsigned char*>(selectedIcon.constData()),
+                 static_cast<int>(selectedIcon.size()));
+    } catch (const std::exception& error) {
+      qWarning() << "ModsIndex::installMod: could not write selected icon for mod"
+                 << QString::fromStdString(name) << ":" << error.what();
+    }
+  }
 
   ModsIndex::Mod mod {
     id,

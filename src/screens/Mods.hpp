@@ -33,7 +33,7 @@ private:
   void removeModItem(QString modId);
   void rebuildModItems();
   ModIconWidget* createModIcon(const ModsIndex::Mod& mod, QWidget* parent,
-                               QMenu* folderMenu = nullptr);
+                               QWidget* folderPopup = nullptr);
   void createFolderFromSelection();
   void showFolderPopup(const ModsIndex::ModFolder& folder,
                        ModIconWidget* folderIcon);

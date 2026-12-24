@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -189,7 +190,8 @@ std::string extractArchive(const char* archiveName, const char* extractDirectory
 
 ModArchiveInstaller::Result ModArchiveInstaller::installFromArchive(
     const QString& archivePath, const QString& extractionDirectory,
-    ProgressCallback progress, const std::string& onlineId) {
+    ProgressCallback progress, const std::string& onlineId,
+    ModsIndex::IconResolver iconResolver) {
   const QByteArray archivePathBytes = archivePath.toUtf8();
   const QByteArray extractionDirectoryBytes = extractionDirectory.toUtf8();
   if (!QDir().mkpath(extractionDirectory)) {
@@ -209,7 +211,8 @@ ModArchiveInstaller::Result ModArchiveInstaller::installFromArchive(
 
   try {
     result.installedModId =
-        ModsIndex::get()->installMod(modDirectory, onlineId).id;
+        ModsIndex::get()->installMod(modDirectory, onlineId,
+                                     std::move(iconResolver)).id;
   } catch (const std::exception& error) {
     throw Error(ErrorStage::Installation, error.what());
   }

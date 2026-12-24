@@ -39,5 +39,6 @@ inline constexpr auto GSTK_SESSION_DATA_MIGRATED = "sessionDataMigrated";
 inline constexpr auto GSTK_UPDATE_CHANNEL = "updateChannel";
 inline constexpr auto GSTK_UPDATE_FREQUENCY = "updateFrequency";
 inline constexpr auto GSTK_UPDATE_LAST_CHECK = "updateLastCheck";
+inline constexpr auto GSTK_DISABLE_MOD_ICON_DIALOG = "disableModIconDialog";
 
 #endif

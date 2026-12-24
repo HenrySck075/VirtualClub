@@ -384,6 +384,15 @@ GlobalSettingsScreen::GlobalSettingsScreen(Router *router, QWidget *parent) : QW
   notesLabel->setStyleSheet("font-style: italic;");
   contentLayout->addWidget(notesLabel, 0, Qt::AlignLeft);
 
+  auto* modIconPrompt = new Switch(content);
+  modIconPrompt->setText(tr("Ask me to choose a mod icon during installation"));
+  modIconPrompt->setChecked(
+      !QSettings().value(GSTK_DISABLE_MOD_ICON_DIALOG, false).toBool());
+  connect(modIconPrompt, &QCheckBox::toggled, this, [](bool enabled) {
+    QSettings().setValue(GSTK_DISABLE_MOD_ICON_DIALOG, !enabled);
+  });
+  contentLayout->addWidget(modIconPrompt);
+
   auto *storageLabel = new QLabel(tr("Launcher storage path"), content);
   storageLabel->setFont(QFont("Quicksand", 12, QFont::Bold));
   contentLayout->addWidget(storageLabel);

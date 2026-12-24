@@ -5,6 +5,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include "ModIndex.hpp"
 
 namespace ModArchiveInstaller {
 
@@ -33,7 +34,8 @@ using ProgressCallback = std::function<void(int extractedFiles, int totalFiles)>
 Result installFromArchive(const QString& archivePath,
                           const QString& extractionDirectory,
                           ProgressCallback progress = {},
-                          const std::string& onlineId = {});
+                          const std::string& onlineId = {},
+                          ModsIndex::IconResolver iconResolver = {});
 
 }
 

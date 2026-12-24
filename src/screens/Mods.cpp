@@ -9,6 +9,7 @@
 #include "../utils/utils.hpp"
 #include "../utils/macros.h"
 #include "ui/GradientBackground.hpp"
+#include "ui/ModIconPicker.hpp"
 #include "utils/EventFilters.hpp"
 #include "../utils/FlowLayout.hpp"
 #include "utils/ModArchiveInstaller.hpp"
@@ -41,6 +42,9 @@
 #include <QVBoxLayout>
 #include <QScrollArea>
 #include <QTimer>
+#include <QCoreApplication>
+#include <QMetaObject>
+#include <QThreadPool>
 #include <algorithm>
 #include <qstyleoption.h>
 #include <stdexcept>
@@ -82,6 +86,26 @@ public:
 
 signals:
   void sourceSelected(Source source);
+};
+
+class ClickableLabel : public QLabel {
+  Q_OBJECT
+
+public:
+  using QLabel::QLabel;
+
+signals:
+  void clicked();
+
+protected:
+  void mousePressEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton) {
+      emit clicked();
+      event->accept();
+      return;
+    }
+    QLabel::mousePressEvent(event);
+  }
 };
 
 // The compact icon and label intentionally retain the desktop-icon appearance.
@@ -681,20 +705,20 @@ void ModsScreen::rebuildModItems() {
 
 ModIconWidget* ModsScreen::createModIcon(const ModsIndex::Mod& mod,
                                          QWidget* parent,
-                                         QMenu* folderMenu) {
+                                         QWidget* folderPopup) {
   auto* icon = new ModIconWidget(QPixmap(mod.getIconPath().c_str()),
                                  QString::fromStdString(mod.name), parent,
-                                 false, folderMenu != nullptr);
+                                 false, folderPopup != nullptr);
   icon->setProperty("modId", QString::fromStdString(mod.id));
   connect(icon, &ModIconWidget::deselectOtherIconsEvent, this,
           [parent](ModIconWidget* selectedItem) {
             deselectOtherIcons(parent->layout(), selectedItem);
           });
 
-  if (folderMenu) {
-    connect(icon, &ModIconWidget::doubleClicked, folderMenu,
-            [this, folderMenu, mod]() {
-              folderMenu->close();
+  if (folderPopup) {
+    connect(icon, &ModIconWidget::doubleClicked, folderPopup,
+            [this, folderPopup, mod]() {
+              folderPopup->close();
               openModInfo(mod);
             });
   } else {
@@ -757,11 +781,15 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
   });
   enableMultiselectToolbar(false);
 
-  auto* menu = new QMenu(folderIcon);
+  auto* menu = new QWidget(folderIcon, Qt::Popup | Qt::FramelessWindowHint);
   menu->setAttribute(Qt::WA_DeleteOnClose);
   menu->setStyleSheet("background-color: transparent;");
 
-  auto* content = new QWidget();
+  auto* popupLayout = new QVBoxLayout(menu);
+  popupLayout->setContentsMargins(0, 0, 0, 0);
+
+  auto* content = new QWidget(menu);
+  popupLayout->addWidget(content);
   content->setObjectName("popupContainer");
   content->setStyleSheet(R"(
   #popupContainer {
@@ -798,17 +826,44 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
     iconsLayout->addWidget(icon);
   }
 
-  auto* title = new QLabel(QString::fromStdString(folder.name), content);
+  auto* title = new ClickableLabel(QString::fromStdString(folder.name), content);
   title->setAlignment(Qt::AlignLeft);
-  //title->setFont(QFont("Quicksand", 12, QFont::DemiBold));
-  title->setStyleSheet("QLabel { color: white; font-size: 12px; font-weight: 600; }");
+  title->setCursor(Qt::PointingHandCursor);
+  title->setToolTip(tr("Click to rename"));
+  title->setStyleSheet(
+      "QLabel { color: white; font-size: 12px; font-weight: 600; }");
   layout->addWidget(title);
 
+  connect(title, &ClickableLabel::clicked, this,
+          [this, folder, menu]() {
+            bool accepted = false;
+            const QString name =
+                QInputDialog::getText(
+                    getMainWindow(), tr("Rename mod folder"),
+                    tr("Folder name:"), QLineEdit::Normal,
+                    QString::fromStdString(folder.name), &accepted)
+                    .trimmed();
+            if (!accepted || name.isEmpty() ||
+                name == QString::fromStdString(folder.name)) {
+              return;
+            }
 
-  auto* action = new QWidgetAction(menu);
-  action->setDefaultWidget(content);
-  menu->addAction(action);
-  menu->popup(folderIcon->mapToGlobal(QPoint(0, folderIcon->height())));
+            if (!ModsIndex::get()->renameModFolder(folder.id,
+                                                   name.toStdString())) {
+              Dialog::showActionDialog(
+                  getMainWindow(), tr("Could not rename folder"),
+                  tr("The folder name could not be saved."), QString(),
+                  Dialog::Confirm);
+              return;
+            }
+
+            menu->close();
+            rebuildModItems();
+          });
+
+  menu->adjustSize();
+  menu->move(folderIcon->mapToGlobal(QPoint(0, folderIcon->height())));
+  menu->show();
 }
 
 void ModsScreen::handleModMoveRequest(const QString& modId,
@@ -869,6 +924,26 @@ void ModsScreen::onAddModButtonClicked() {
           if (selected == AddModSourceMenuContent::Source::None)
             return;
 
+          const auto iconResolver =
+              QSettings().value(GSTK_DISABLE_MOD_ICON_DIALOG, false).toBool()
+                  ? ModsIndex::IconResolver{}
+                  : ModIconPicker::makeResolver();
+          const auto reportWorkerError =
+              [](const QString& message, const QString& details) {
+                QMetaObject::invokeMethod(
+                    qApp,
+                    [message, details]() {
+                      auto* dialogParent = getMainWindow();
+                      if (!dialogParent)
+                        return;
+                      Dialog::showActionDialog(
+                          dialogParent,
+                          QCoreApplication::translate("ModsScreen", "Install Error"),
+                          message, details, Dialog::DialogType::Confirm);
+                    },
+                    Qt::QueuedConnection);
+              };
+
           QString modPath;
           if (selected == AddModSourceMenuContent::Source::Folder) {
             modPath = QFileDialog::getExistingDirectory(
@@ -899,8 +974,35 @@ void ModsScreen::onAddModButtonClicked() {
               if (extractionName.isEmpty()) {
                 extractionName = "mod-archive";
               }
+              const QString extractionPath = storageDir.filePath(extractionName);
+              if (iconResolver) {
+                QThreadPool::globalInstance()->start(
+                    [modPath, extractionPath, iconResolver,
+                     reportWorkerError]() mutable {
+                      try {
+                        const auto result =
+                            ModArchiveInstaller::installFromArchive(
+                                modPath, extractionPath, {}, {},
+                                std::move(iconResolver));
+                        if (!result.installed) {
+                          reportWorkerError(
+                              QCoreApplication::translate(
+                                  "ModsScreen",
+                                  "The archive does not contain a recognizable Ren'Py game structure."),
+                              result.extractionDirectory);
+                        }
+                      } catch (const std::exception& error) {
+                        reportWorkerError(
+                            QCoreApplication::translate(
+                                "ModsScreen",
+                                "An error was occured while installing the mod."),
+                            QString::fromUtf8(error.what()));
+                      }
+                    });
+                return;
+              }
               const auto result = ModArchiveInstaller::installFromArchive(
-                  modPath, storageDir.filePath(extractionName));
+                  modPath, extractionPath);
               if (!result.installed) {
                 Dialog::showActionDialog(getMainWindow(), tr("Install Error"),
                                          tr("The archive does not contain a "
@@ -910,7 +1012,23 @@ void ModsScreen::onAddModButtonClicked() {
                                          Dialog::DialogType::Confirm);
               }
             } else {
-              ModsIndex::get()->installMod(modPath.toStdString());
+              if (iconResolver) {
+                QThreadPool::globalInstance()->start(
+                    [modPath, iconResolver, reportWorkerError]() mutable {
+                      try {
+                        ModsIndex::get()->installMod(
+                            modPath.toStdString(), {}, std::move(iconResolver));
+                      } catch (const std::exception& error) {
+                        reportWorkerError(
+                            QCoreApplication::translate(
+                                "ModsScreen",
+                                "An error was occured while installing the mod."),
+                            QString::fromUtf8(error.what()));
+                      }
+                    });
+              } else {
+                ModsIndex::get()->installMod(modPath.toStdString());
+              }
             }
           }
           CPPTRACE_CATCH(std::exception & e) {

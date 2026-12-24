@@ -2,7 +2,12 @@
 #define ModIndex_H
 
 #include <filesystem>
+#include <cstddef>
+#include <QByteArray>
+#include <QFuture>
 #include <QObject>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 #include "utils/YamlSettings.hpp"
@@ -38,6 +43,22 @@ public:
     std::vector<std::string> modIds;
   };
 
+  enum class IconSource {
+    WindowIcon,
+    MenuLogo,
+    WindowsExecutable
+  };
+
+  struct IconCandidate {
+    QByteArray imageData;
+    IconSource source;
+    bool fromBaseGame = false;
+  };
+
+  using IconResolver = std::function<QFuture<std::optional<std::size_t>>(
+      const std::vector<IconCandidate>& candidates,
+      std::size_t defaultIndex)>;
+
 private:
   std::shared_ptr<YamlSettings> m_store;
   std::vector<Mod> m_modsList;
@@ -66,9 +87,11 @@ public:
   const std::vector<ModFolder>& getModFolders() const;
   bool createModFolder(const std::string& name,
                        const std::vector<std::string>& modIds);
+  bool renameModFolder(const std::string& folderId, const std::string& name);
   bool moveMod(const std::string& modId, std::size_t newIndex);
   // Install a mod from a directory.
-  Mod installMod(std::filesystem::path path, const std::string& onlineId = {});
+  Mod installMod(std::filesystem::path path, const std::string& onlineId = {},
+                 IconResolver iconResolver = {});
   // Install a mod with metadata from another mod. or copy
   Mod installMod(const Mod& mod);
   void updateMod(const Mod& mod, const QString& iconPath = {});
