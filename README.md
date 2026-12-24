@@ -7,7 +7,10 @@ like, the virtual machine, get it?
 
 looks smth like this atm
 
-![Mods screen with one mod item selected](readme_assets/ss2.png)
+![Main menu with recently played mods](readme_assets/ss1.png)
+Main menu
+
+![Mods screen with one mod item selected and folder popup](readme_assets/ss2.png)
 Mods screen
 
 ![Mods screen with several mod items selected](readme_assets/ss3.png)
@@ -18,6 +21,12 @@ Settings screen and the Switch user dialog
 
 ![](readme_assets/ss5.png)
 Mod info screen and save selection dialog (by clicking "...from save" button)
+
+![](readme_assets/ss7.png)
+Simple online mods browser with support for 2 different providers.
+
+![](readme_assets/ss6.png)
+Dialog asking for picking mod icon on installation.
 
 ## Notice
 This is a completely independent project and is not affiliated with any parties referenced throughout the program's interface, namely Ren'Py (and Team Salvato).

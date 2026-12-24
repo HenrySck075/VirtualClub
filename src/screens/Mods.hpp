@@ -39,6 +39,7 @@ private:
                        ModIconWidget* folderIcon);
   void handleModMoveRequest(const QString& itemRef, const QString& targetRef,
                             bool insertAfter);
+  void handleModDropOutOfFolder(const QString& modId, QWidget* sourceWidget);
   void openModInfo(const ModsIndex::Mod& mod);
 
   void updateModsListDisplay();

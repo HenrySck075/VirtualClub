@@ -257,6 +257,81 @@ bool ModsIndex::renameModFolder(const std::string& folderId,
   return false;
 }
 
+bool ModsIndex::addModToFolder(const std::string& modId,
+                               const std::string& folderId) {
+  const auto folderIt =
+      std::find_if(m_modFolders.begin(), m_modFolders.end(),
+                   [&folderId](const ModFolder& folder) {
+                     return folder.id == folderId;
+                   });
+  const LayoutItem modItem{LayoutItem::Type::Mod, modId};
+  const auto layoutIt =
+      std::find(m_layoutOrder.begin(), m_layoutOrder.end(), modItem);
+  const bool modExists =
+      std::any_of(m_modsList.begin(), m_modsList.end(),
+                  [&modId](const Mod& mod) { return mod.id == modId; });
+  if (folderIt == m_modFolders.end() || layoutIt == m_layoutOrder.end() ||
+      !modExists) {
+    return false;
+  }
+
+  const auto layoutIndex =
+      static_cast<std::size_t>(std::distance(m_layoutOrder.begin(), layoutIt));
+  m_layoutOrder.erase(layoutIt);
+  folderIt->modIds.push_back(modId);
+  if (saveToStore())
+    return true;
+
+  folderIt->modIds.pop_back();
+  m_layoutOrder.insert(m_layoutOrder.begin() +
+                           static_cast<std::ptrdiff_t>(layoutIndex),
+                       modItem);
+  return false;
+}
+
+bool ModsIndex::removeModFromFolder(const std::string& modId) {
+  const auto folderIt =
+      std::find_if(m_modFolders.begin(), m_modFolders.end(),
+                   [&modId](const ModFolder& folder) {
+                     return std::find(folder.modIds.begin(),
+                                      folder.modIds.end(), modId) !=
+                            folder.modIds.end();
+                   });
+  const bool modExists =
+      std::any_of(m_modsList.begin(), m_modsList.end(),
+                  [&modId](const Mod& mod) { return mod.id == modId; });
+  if (folderIt == m_modFolders.end() || !modExists)
+    return false;
+
+  const LayoutItem folderItem{LayoutItem::Type::Folder, folderIt->id};
+  const auto layoutIt =
+      std::find(m_layoutOrder.begin(), m_layoutOrder.end(), folderItem);
+  if (layoutIt == m_layoutOrder.end())
+    return false;
+
+  auto previousFolders = m_modFolders;
+  auto previousOrder = m_layoutOrder;
+  const auto layoutIndex =
+      static_cast<std::size_t>(std::distance(m_layoutOrder.begin(), layoutIt));
+  std::erase(folderIt->modIds, modId);
+  const bool folderRemains = !folderIt->modIds.empty();
+  if (!folderRemains) {
+    m_modFolders.erase(folderIt);
+    m_layoutOrder.erase(layoutIt);
+  }
+  const auto modItem = LayoutItem{LayoutItem::Type::Mod, modId};
+  m_layoutOrder.insert(m_layoutOrder.begin() +
+                           static_cast<std::ptrdiff_t>(
+                               layoutIndex + (folderRemains ? 1 : 0)),
+                       modItem);
+  if (saveToStore())
+    return true;
+
+  m_modFolders = std::move(previousFolders);
+  m_layoutOrder = std::move(previousOrder);
+  return false;
+}
+
 bool ModsIndex::moveLayoutItem(const LayoutItem& item, const LayoutItem& target,
                                bool insertAfter) {
   const auto itemIt = std::find(m_layoutOrder.begin(), m_layoutOrder.end(), item);

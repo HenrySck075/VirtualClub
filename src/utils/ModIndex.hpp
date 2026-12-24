@@ -111,6 +111,8 @@ public:
   const std::vector<LayoutItem>& getLayoutOrder() const;
   bool createModFolder(const std::string& name,
                        const std::vector<std::string>& modIds);
+  bool addModToFolder(const std::string& modId, const std::string& folderId);
+  bool removeModFromFolder(const std::string& modId);
   bool renameModFolder(const std::string& folderId, const std::string& name);
   bool moveLayoutItem(const LayoutItem& item, const LayoutItem& target,
                       bool insertAfter);

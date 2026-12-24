@@ -25,6 +25,8 @@
 #include <QDrag>
 #include <QMimeData>
 #include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -108,6 +110,22 @@ protected:
   }
 };
 
+static QString folderModIdFromDrag(QObject* source, const QMimeData* mimeData) {
+  auto* sourceWidget = qobject_cast<QWidget*>(source);
+  if (!sourceWidget || sourceWidget->property("folderId").toString().isEmpty() ||
+      !mimeData->hasFormat("application/x-virtualclub-layout-item")) {
+    return {};
+  }
+
+  const auto item = ModsIndex::LayoutItem::fromStorageString(
+      QString::fromUtf8(
+          mimeData->data("application/x-virtualclub-layout-item"))
+          .toStdString());
+  if (!item || item->type != ModsIndex::LayoutItem::Type::Mod)
+    return {};
+  return QString::fromStdString(item->id);
+}
+
 // The compact icon and label intentionally retain the desktop-icon appearance.
 class ModIconWidget : public QWidget {
     Q_OBJECT
@@ -157,6 +175,7 @@ signals:
   void doubleClicked();
   void folderClicked();
   void moveRequested(QString modId, QString targetModId, bool insertAfter);
+  void modDroppedOutOfFolder(QString modId, QWidget* sourceWidget);
   void deselectOtherIconsEvent(ModIconWidget* icon);
   void multiselectStart();
   void multiselectEnd();
@@ -297,6 +316,15 @@ protected:
       painter.setPen(Qt::white);
       painter.drawText(linePos, lineText);
     }
+
+    if (m_dropIndicator == DropIndicator::Into) {
+      painter.setBrush(Qt::NoBrush);
+      painter.setPen(QPen(QColor(235, 45, 55), 3));
+      painter.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 5, 5);
+    } else if (m_dropIndicator != DropIndicator::None) {
+      const int x = m_dropIndicator == DropIndicator::Before ? 1 : width() - 4;
+      painter.fillRect(QRect(x, 2, 3, height() - 4), QColor(235, 45, 55));
+    }
   }
   void enterEvent(QEnterEvent *event) override {
     m_isHovered = true;
@@ -345,7 +373,7 @@ protected:
     QWidget::mouseReleaseEvent(event);
   }
   void mouseMoveEvent(QMouseEvent *event) override {
-    if (m_singleSelect || !(event->buttons() & Qt::LeftButton) ||
+    if (!(event->buttons() & Qt::LeftButton) ||
         (event->position().toPoint() - m_dragStartPosition).manhattanLength() <
             QApplication::startDragDistance()) {
       QWidget::mouseMoveEvent(event);
@@ -370,27 +398,62 @@ protected:
     event->accept();
   }
   void dragEnterEvent(QDragEnterEvent *event) override {
-    auto *sourceWidget = qobject_cast<QWidget *>(event->source());
-    if (sourceWidget && sourceWidget != this &&
-        sourceWidget->parentWidget() == parentWidget() &&
-        event->mimeData()->hasFormat(
-            "application/x-virtualclub-layout-item")) {
+    if (acceptsDrag(event->source(), event->mimeData())) {
       event->acceptProposedAction();
+      updateDropIndicator(event->position().toPoint(),
+                          !folderModIdFromDrag(event->source(),
+                                               event->mimeData())
+                               .isEmpty());
       return;
     }
     event->ignore();
+  }
+  void dragMoveEvent(QDragMoveEvent *event) override {
+    if (acceptsDrag(event->source(), event->mimeData())) {
+      updateDropIndicator(event->position().toPoint(),
+                          !folderModIdFromDrag(event->source(),
+                                               event->mimeData())
+                               .isEmpty());
+      event->acceptProposedAction();
+      return;
+    }
+    clearDropIndicator();
+    event->ignore();
+  }
+  void dragLeaveEvent(QDragLeaveEvent *event) override {
+    clearDropIndicator();
+    QWidget::dragLeaveEvent(event);
   }
   void dropEvent(QDropEvent *event) override {
     const auto targetRef = property("layoutRef").toString();
     const auto sourceRef = QString::fromUtf8(
         event->mimeData()->data("application/x-virtualclub-layout-item"));
+    auto* sourceWidget = qobject_cast<QWidget*>(event->source());
+    const bool insertAfter = event->position().x() >= width() / 2;
+    clearDropIndicator();
     if (targetRef.isEmpty() || sourceRef.isEmpty() ||
         sourceRef == targetRef) {
       event->ignore();
       return;
     }
 
-    const bool insertAfter = event->position().x() >= width() / 2;
+    if (!m_isFolder && sourceWidget &&
+        !sourceWidget->property("folderId").toString().isEmpty()) {
+      const auto sourceItem =
+          ModsIndex::LayoutItem::fromStorageString(sourceRef.toStdString());
+      const auto targetItem =
+          ModsIndex::LayoutItem::fromStorageString(targetRef.toStdString());
+      if (sourceItem && targetItem &&
+          sourceItem->type == ModsIndex::LayoutItem::Type::Mod &&
+          targetItem->type == ModsIndex::LayoutItem::Type::Mod) {
+        event->setDropAction(Qt::MoveAction);
+        event->accept();
+        emit modDroppedOutOfFolder(QString::fromStdString(sourceItem->id),
+                                   sourceWidget);
+        return;
+      }
+    }
+
     event->setDropAction(Qt::MoveAction);
     event->accept();
     emit moveRequested(sourceRef, targetRef, insertAfter);
@@ -405,6 +468,37 @@ protected:
   QSize sizeHint() const override { return {80, 90}; }
 
 private:
+  enum class DropIndicator { None, Before, After, Into };
+
+  bool acceptsDrag(QObject* source, const QMimeData* mimeData) const {
+    auto* sourceWidget = qobject_cast<QWidget*>(source);
+    if (!sourceWidget || sourceWidget == this ||
+        !mimeData->hasFormat("application/x-virtualclub-layout-item")) {
+      return false;
+    }
+    return sourceWidget->parentWidget() == parentWidget() ||
+           (!m_isFolder &&
+            !sourceWidget->property("folderId").toString().isEmpty());
+  }
+
+  void updateDropIndicator(const QPoint& position, bool fromFolder) {
+    const auto indicator =
+        m_isFolder || fromFolder
+            ? DropIndicator::Into
+            : (position.x() >= width() / 2 ? DropIndicator::After
+                                           : DropIndicator::Before);
+    if (m_dropIndicator != indicator) {
+      m_dropIndicator = indicator;
+      update();
+    }
+  }
+  void clearDropIndicator() {
+    if (m_dropIndicator != DropIndicator::None) {
+      m_dropIndicator = DropIndicator::None;
+      update();
+    }
+  }
+
   QPixmap m_icon;
   QVector<QPixmap> m_folderIcons;
   QString m_label;
@@ -413,16 +507,58 @@ private:
   bool m_isFolder = false;
   bool m_singleSelect = false;
   bool m_dragStarted = false;
+  DropIndicator m_dropIndicator = DropIndicator::None;
   QPoint m_dragStartPosition;
 
   // putting this here for now
   const bool m_doubleClickToOpen = true;
 };
 
+class ModIconGridContentWidget : public QWidget {
+  Q_OBJECT
+
+public:
+  explicit ModIconGridContentWidget(QWidget* parent = nullptr)
+      : QWidget(parent) {
+    setAcceptDrops(true);
+  }
+
+signals:
+  void modDroppedOutOfFolder(QString modId, QWidget* sourceWidget);
+
+protected:
+  void dragEnterEvent(QDragEnterEvent* event) override {
+    if (folderModIdFromDrag(event->source(), event->mimeData()).isEmpty()) {
+      event->ignore();
+      return;
+    }
+    event->acceptProposedAction();
+  }
+  void dragMoveEvent(QDragMoveEvent* event) override {
+    if (folderModIdFromDrag(event->source(), event->mimeData()).isEmpty()) {
+      event->ignore();
+      return;
+    }
+    event->acceptProposedAction();
+  }
+  void dropEvent(QDropEvent* event) override {
+    const auto modId = folderModIdFromDrag(event->source(), event->mimeData());
+    auto* sourceWidget = qobject_cast<QWidget*>(event->source());
+    if (modId.isEmpty() || !sourceWidget) {
+      event->ignore();
+      return;
+    }
+    event->setDropAction(Qt::MoveAction);
+    event->accept();
+    emit modDroppedOutOfFolder(modId, sourceWidget);
+  }
+};
+
 class ModIconGridWidget : public QScrollArea {
 public:
   explicit ModIconGridWidget(QWidget* parent = nullptr)
-      : QScrollArea(parent), m_contentWidget(new QWidget(this)),
+      : QScrollArea(parent),
+        m_contentWidget(new ModIconGridContentWidget(this)),
         m_flowLayout(new FlowLayout(m_contentWidget)) {
     setFrameShape(QFrame::NoFrame);
     setWidgetResizable(true);
@@ -437,11 +573,11 @@ public:
     m_flowLayout->setAlignment(Qt::AlignLeft);
   }
 
-  QWidget* contentWidget() const { return m_contentWidget; }
+  ModIconGridContentWidget* contentWidget() const { return m_contentWidget; }
   FlowLayout* flowLayout() const { return m_flowLayout; }
 
 private:
-  QWidget* m_contentWidget;
+  ModIconGridContentWidget* m_contentWidget;
   FlowLayout* m_flowLayout;
 };
 
@@ -582,6 +718,9 @@ ModsScreen::ModsScreen(Router* router, QWidget *parent)
 
   
   m_modIconGrid = new ModIconGridWidget();
+  connect(m_modIconGrid->contentWidget(),
+          &ModIconGridContentWidget::modDroppedOutOfFolder, this,
+          &ModsScreen::handleModDropOutOfFolder);
   auto cef = new ClickEventFilter();
   connect(cef, &ClickEventFilter::clicked, this, [this](QWidget*){
     enableMultiselectToolbar(false);
@@ -747,6 +886,8 @@ ModIconWidget* ModsScreen::createModIcon(const ModsIndex::Mod& mod,
     connect(icon, &ModIconWidget::selected, this, &ModsScreen::onItemSelected);
     connect(icon, &ModIconWidget::moveRequested, this,
             &ModsScreen::handleModMoveRequest);
+    connect(icon, &ModIconWidget::modDroppedOutOfFolder, this,
+            &ModsScreen::handleModDropOutOfFolder);
   }
   return icon;
 }
@@ -816,7 +957,7 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
     border-radius: 8px;
   }
 )");
-  content->setFixedWidth(3 * 80 + 2 * 4 + 16);
+  content->setFixedWidth(3 * 82 + 2 * 4 + 16);
   auto* layout = new QVBoxLayout(content);
   layout->setContentsMargins(8, 8, 8, 8);
   layout->setSpacing(8);
@@ -839,6 +980,7 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
 
     const auto mod = *modIt;
     auto* icon = createModIcon(mod, iconsWidget, menu);
+    icon->setProperty("folderId", QString::fromStdString(folder.id));
     iconsLayout->addWidget(icon);
   }
 
@@ -892,13 +1034,35 @@ void ModsScreen::handleModMoveRequest(const QString& itemRef,
   if (!item || !target)
     return;
 
-  if (!ModsIndex::get()->moveLayoutItem(*item, *target, insertAfter)) {
+  const bool moved =
+      item->type == ModsIndex::LayoutItem::Type::Mod &&
+              target->type == ModsIndex::LayoutItem::Type::Folder
+          ? ModsIndex::get()->addModToFolder(item->id, target->id)
+          : ModsIndex::get()->moveLayoutItem(*item, *target, insertAfter);
+  if (!moved) {
     Dialog::showActionDialog(
-        getMainWindow(), tr("Could not save item order"),
-        tr("The item order could not be saved."), QString(),
+        getMainWindow(), tr("Could not move item"),
+        tr("The item could not be moved or saved."), QString(),
         Dialog::DialogType::Confirm);
   }
   rebuildModItems();
+}
+
+void ModsScreen::handleModDropOutOfFolder(const QString& modId,
+                                          QWidget* sourceWidget) {
+  if (!ModsIndex::get()->removeModFromFolder(modId.toStdString())) {
+    Dialog::showActionDialog(
+        getMainWindow(), tr("Could not move mod out of folder"),
+        tr("The mod could not be removed from its folder."), QString(),
+        Dialog::DialogType::Confirm);
+    return;
+  }
+
+  if (sourceWidget) {
+    auto* popup = sourceWidget->window();
+    QTimer::singleShot(0, popup, &QWidget::close);
+  }
+  QTimer::singleShot(0, this, [this]() { rebuildModItems(); });
 }
 
 void ModsScreen::openModInfo(const ModsIndex::Mod& mod) {

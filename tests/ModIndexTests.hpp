@@ -10,6 +10,8 @@ private slots:
   void migratesLegacyModOrder();
   void reordersAndPersistsLayoutItems();
   void createsAndPersistsModFolders();
+  void addsModsToFolders();
+  void removesModsFromFolders();
   void updatesAndRemovesMods();
   void recentlyPlayedIsUniqueAndLimited();
 };

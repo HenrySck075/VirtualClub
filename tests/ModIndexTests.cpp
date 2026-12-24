@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
 #include <filesystem>
 
 std::string generate_uuid_v4() {
@@ -192,6 +193,92 @@ void ModIndexTests::createsAndPersistsModFolders() {
   ModsIndex afterRemoval(storePath);
   QCOMPARE(afterRemoval.getModFolders().size(), 1u);
   QCOMPARE(afterRemoval.getModFolders()[0].modIds[0], std::string("beta"));
+}
+
+void ModIndexTests::addsModsToFolders() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString storePath = QString("%1/store.yaml").arg(temp.path());
+
+  {
+    YamlSettings seed(storePath);
+    QMap<QString, QVariant> mods;
+    for (const auto& id : {"alpha", "beta", "gamma"}) {
+      QVariantMap mod;
+      mod["name"] = id;
+      mods[id] = mod;
+    }
+    seed.setValue("mods", mods);
+    QVERIFY(seed.save());
+  }
+
+  {
+    ModsIndex index(storePath);
+    QVERIFY(index.createModFolder("Favorites", {"alpha", "beta"}));
+    const auto folderId = index.getModFolders()[0].id;
+    QVERIFY(index.addModToFolder("gamma", folderId));
+    QCOMPARE(index.getModFolders()[0].modIds.size(), 3u);
+    QCOMPARE(index.getModFolders()[0].modIds.back(), std::string("gamma"));
+    QVERIFY(std::none_of(index.getLayoutOrder().begin(),
+                         index.getLayoutOrder().end(),
+                         [](const ModsIndex::LayoutItem& item) {
+                           return item.type ==
+                                      ModsIndex::LayoutItem::Type::Mod &&
+                                  item.id == "gamma";
+                         }));
+    QVERIFY(!index.addModToFolder("gamma", folderId));
+    QVERIFY(!index.addModToFolder("missing", folderId));
+    QVERIFY(!index.addModToFolder("alpha", "missing"));
+  }
+
+  ModsIndex reloaded(storePath);
+  QCOMPARE(reloaded.getModFolders()[0].modIds.size(), 3u);
+  QCOMPARE(reloaded.getModFolders()[0].modIds.back(), std::string("gamma"));
+  QCOMPARE(reloaded.getLayoutOrder().size(), 1u);
+  QCOMPARE(reloaded.getLayoutOrder()[0].id, reloaded.getModFolders()[0].id);
+}
+
+void ModIndexTests::removesModsFromFolders() {
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString storePath = QString("%1/store.yaml").arg(temp.path());
+
+  {
+    YamlSettings seed(storePath);
+    QMap<QString, QVariant> mods;
+    for (const auto& id : {"alpha", "beta", "gamma"}) {
+      QVariantMap mod;
+      mod["name"] = id;
+      mods[id] = mod;
+    }
+    seed.setValue("mods", mods);
+    QVERIFY(seed.save());
+  }
+
+  {
+    ModsIndex index(storePath);
+    QVERIFY(index.createModFolder("Favorites", {"alpha", "beta"}));
+    const auto folderId = index.getModFolders()[0].id;
+    QVERIFY(index.removeModFromFolder("alpha"));
+    QCOMPARE(index.getModFolders()[0].modIds.size(), 1u);
+    QCOMPARE(index.getModFolders()[0].modIds[0], std::string("beta"));
+    QCOMPARE(index.getLayoutOrder().size(), 3u);
+    QCOMPARE(index.getLayoutOrder()[0].id, folderId);
+    QCOMPARE(index.getLayoutOrder()[1].id, std::string("alpha"));
+    QVERIFY(!index.removeModFromFolder("gamma"));
+    QVERIFY(!index.removeModFromFolder("missing"));
+  }
+
+  ModsIndex reloaded(storePath);
+  QCOMPARE(reloaded.getLayoutOrder().size(), 3u);
+  QCOMPARE(reloaded.getLayoutOrder()[0].type,
+           ModsIndex::LayoutItem::Type::Folder);
+  QCOMPARE(reloaded.getLayoutOrder()[1].id, std::string("alpha"));
+  QVERIFY(reloaded.removeModFromFolder("beta"));
+  QCOMPARE(reloaded.getModFolders().size(), 0u);
+  QCOMPARE(reloaded.getLayoutOrder().size(), 3u);
+  QCOMPARE(reloaded.getLayoutOrder()[0].id, std::string("beta"));
+  QCOMPARE(reloaded.getLayoutOrder()[1].id, std::string("alpha"));
 }
 
 void ModIndexTests::updatesAndRemovesMods() {
