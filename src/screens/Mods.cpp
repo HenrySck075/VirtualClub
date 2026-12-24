@@ -8,6 +8,7 @@
 
 #include "../utils/utils.hpp"
 #include "../utils/macros.h"
+#include "ui/GradientBackground.hpp"
 #include "utils/EventFilters.hpp"
 #include "../utils/FlowLayout.hpp"
 #include "utils/ModArchiveInstaller.hpp"
@@ -39,6 +40,7 @@
 #include <QRegularExpression>
 #include <QVBoxLayout>
 #include <QScrollArea>
+#include <QTimer>
 #include <algorithm>
 #include <qstyleoption.h>
 #include <stdexcept>
@@ -48,7 +50,7 @@
 #include <cpptrace/from_current_macros.hpp>
 #endif
 
-class AddModSourceDialogContent : public DialogContent {
+class AddModSourceMenuContent : public QWidget {
   Q_OBJECT
 public:
   enum class Source {
@@ -57,12 +59,15 @@ public:
     Archive
   };
 
-  explicit AddModSourceDialogContent(QWidget* parent = nullptr)
-      : DialogContent(parent) {
-    setWindowTitle(tr("Add mod"));
+  explicit AddModSourceMenuContent(QWidget* parent = nullptr)
+      : QWidget(parent) {
+    setObjectName("popupContainer");
+    setupGradientWidget(this); 
+    setFixedWidth(280);
+
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(25, 20, 25, 20);
-    layout->setSpacing(10);
+    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setSpacing(8);
 
     auto* folderButton = new Button(tr("Install from an extracted folder"), this);
     auto* archiveButton = new Button(tr("Install from an archive file"), this);
@@ -795,7 +800,8 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
 
   auto* title = new QLabel(QString::fromStdString(folder.name), content);
   title->setAlignment(Qt::AlignLeft);
-  title->setFont(QFont("Quicksand", 12, QFont::DemiBold));
+  //title->setFont(QFont("Quicksand", 12, QFont::DemiBold));
+  title->setStyleSheet("QLabel { color: white; font-size: 12px; font-weight: 600; }");
   layout->addWidget(title);
 
 
@@ -842,73 +848,85 @@ void ModsScreen::openModInfo(const ModsIndex::Mod& mod) {
 }
 
 void ModsScreen::onAddModButtonClicked() {
-  auto* content = new AddModSourceDialogContent();
-  auto source = std::make_shared<AddModSourceDialogContent::Source>(
-      AddModSourceDialogContent::Source::None);
-  connect(content, &AddModSourceDialogContent::sourceSelected, this,
-          [source, content](AddModSourceDialogContent::Source selected) {
-            *source = selected;
-            content->closeDialog();
-          });
-  Dialog::showContentDialog(getMainWindow(), content)
-      .then(getMainWindow(), [source]() {
-        if (*source == AddModSourceDialogContent::Source::None)
-          return;
+  auto *anchor = qobject_cast<QWidget *>(sender());
+  if (!anchor)
+    anchor = this;
 
-        QString modPath;
-        if (*source == AddModSourceDialogContent::Source::Folder) {
-          modPath = QFileDialog::getExistingDirectory(
-              getMainWindow(), tr("Select a mod directory."));
-        } else if (*source == AddModSourceDialogContent::Source::Archive) {
-          modPath = QFileDialog::getOpenFileName(
-              getMainWindow(), tr("Select a mod archive."), QString(),
-              tr("Archive file")
-              +
-              // archive formats that LibArchive supports
-              " (*.zip *.tar *.tar.gz *.tgz *.tar.bz2 *.tbz2 *.tar.xz *.txz *.7z *.rar)"
-              );
-        }
-        if (modPath.isEmpty())
-          return;
+  auto *menu = new QMenu(anchor);
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  menu->setStyleSheet("QMenu{background-color: transparent;}");
 
-        CPPTRACE_TRY {
-          if (*source == AddModSourceDialogContent::Source::Archive) {
-            const QString storagePath =
-                QSettings().value(GSTK_STORAGE_PATH).toString();
-            QDir storageDir(storagePath);
-            if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
-              throw std::runtime_error(
-                  "Could not access the mod storage path.");
-            }
-            QString extractionName = QFileInfo(modPath).completeBaseName();
-            extractionName.replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_");
-            if (extractionName.isEmpty()) {
-              extractionName = "mod-archive";
-            }
-            const auto result = ModArchiveInstaller::installFromArchive(
-                modPath, storageDir.filePath(extractionName));
-            if (!result.installed) {
-              Dialog::showActionDialog(
-                  getMainWindow(), tr("Install Error"),
-                  tr("The archive does not contain a recognizable Ren'Py game "
-                     "structure."),
-                  result.extractionDirectory, Dialog::DialogType::Confirm);
-            }
-          } else {
-            ModsIndex::get()->installMod(modPath.toStdString());
+  auto *content = new AddModSourceMenuContent();
+  auto *action = new QWidgetAction(menu);
+  action->setDefaultWidget(content);
+  menu->addAction(action);
+
+  connect(
+      content, &AddModSourceMenuContent::sourceSelected, this,
+      [this, menu](AddModSourceMenuContent::Source selected) {
+        menu->close();
+        QTimer::singleShot(0, this, [this, selected]() {
+          if (selected == AddModSourceMenuContent::Source::None)
+            return;
+
+          QString modPath;
+          if (selected == AddModSourceMenuContent::Source::Folder) {
+            modPath = QFileDialog::getExistingDirectory(
+                getMainWindow(), tr("Select a mod directory."));
+          } else if (selected == AddModSourceMenuContent::Source::Archive) {
+            modPath = QFileDialog::getOpenFileName(
+                getMainWindow(), tr("Select a mod archive."), QString(),
+                tr("Archive file") +
+                    // archive formats that LibArchive supports
+                    " (*.zip *.tar *.tar.gz *.tgz *.tar.bz2 *.tbz2 *.tar.xz "
+                    "*.txz *.7z *.rar)");
           }
-        }
-        CPPTRACE_CATCH(std::exception & e) {
+          if (modPath.isEmpty())
+            return;
+
+          CPPTRACE_TRY {
+            if (selected == AddModSourceMenuContent::Source::Archive) {
+              const QString storagePath =
+                  QSettings().value(GSTK_STORAGE_PATH).toString();
+              QDir storageDir(storagePath);
+              if (storagePath.isEmpty() || !storageDir.mkpath(".")) {
+                throw std::runtime_error(
+                    "Could not access the mod storage path.");
+              }
+              QString extractionName = QFileInfo(modPath).completeBaseName();
+              extractionName.replace(QRegularExpression("[^A-Za-z0-9._-]+"),
+                                     "_");
+              if (extractionName.isEmpty()) {
+                extractionName = "mod-archive";
+              }
+              const auto result = ModArchiveInstaller::installFromArchive(
+                  modPath, storageDir.filePath(extractionName));
+              if (!result.installed) {
+                Dialog::showActionDialog(getMainWindow(), tr("Install Error"),
+                                         tr("The archive does not contain a "
+                                            "recognizable Ren'Py game "
+                                            "structure."),
+                                         result.extractionDirectory,
+                                         Dialog::DialogType::Confirm);
+              }
+            } else {
+              ModsIndex::get()->installMod(modPath.toStdString());
+            }
+          }
+          CPPTRACE_CATCH(std::exception & e) {
 #ifdef MVC_DEBUG
 
-          cpptrace::from_current_exception().print();
+            cpptrace::from_current_exception().print();
 #endif
-          Dialog::showActionDialog(
-              getMainWindow(), tr("Install Error"),
-              tr("An error was occured while installing the mod."), e.what(),
-              Dialog::DialogType::Confirm);
-        }
+            Dialog::showActionDialog(
+                getMainWindow(), tr("Install Error"),
+                tr("An error was occured while installing the mod."), e.what(),
+                Dialog::DialogType::Confirm);
+          }
+        });
       });
+
+  menu->popup(anchor->mapToGlobal(QPoint(0, anchor->height())));
 }
 
 #include "Mods.moc"

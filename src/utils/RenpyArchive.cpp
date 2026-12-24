@@ -226,10 +226,12 @@ namespace ArchiveReader {
       QTextStream in(&file);
       qDebug() << "rpyc reader file size" << file.size();
       py::exec(file.readAll().toStdString(), rpycReader->attr("__dict__"));
+#if 0
 #ifndef NDEBUG
       rpycReader->attr("DEBUG") = true;
 #else
       rpycReader->attr("DEBUG") = false;
+#endif 
 #endif
       qDebug() << rpycReader->attr("__dict__").attr("keys")().cast<py::list>();
     }
