@@ -1,5 +1,6 @@
 #include "MESWidgets.hpp"
 #include <QFont>
+#include <QFontMetrics>
 #include <QApplication>
 #include <QPainterPath>
 #include <QCheckBox>
@@ -117,6 +118,12 @@ QListWidget::item:selected:!active {
   background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
                               stop: 0 %1, stop: 1 %2);
   color: white;
+}
+
+
+QCheckBox {
+  font-family: Quicksand, Segoe UI;
+  color: %1;
 }
 
 )").arg(
@@ -971,9 +978,22 @@ Switch::Switch(QWidget *parent)
     setCursor(Qt::PointingHandCursor);
 }
 
+void Switch::setText(const QString &text)
+{
+    QCheckBox::setText(text);
+    updateGeometry();
+    update();
+}
+
 QSize Switch::sizeHint() const
 {
-    return QSize(60, 32);
+    const int labelWidth = text().isEmpty() ? 0 : 8 + fontMetrics().horizontalAdvance(text());
+    return QSize(60 + labelWidth, qMax(32, fontMetrics().height()));
+}
+
+QSize Switch::minimumSizeHint() const
+{
+    return sizeHint();
 }
 
 void Switch::paintEvent(QPaintEvent* /*event*/)
@@ -984,13 +1004,19 @@ void Switch::paintEvent(QPaintEvent* /*event*/)
     QStyleOptionButton option;
     initStyleOption(&option);
 
-    const qreal width = rect().width();
-    const qreal height = rect().height();
+    constexpr qreal switchWidth = 60.0;
+    constexpr qreal switchHeight = 32.0;
+    constexpr qreal labelSpacing = 8.0;
+    const qreal height = switchHeight;
+    const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
+    const qreal switchLeft = isRightToLeft ? rect().width() - switchWidth : 0.0;
+    const qreal switchTop = (rect().height() - switchHeight) / 2.0;
 
     // 1. Draw track outline
     const qreal borderWidth = 2.0;
     const qreal trackMargin = borderWidth / 2.0;
-    QRectF trackRect(trackMargin, trackMargin, width - borderWidth, height - borderWidth);
+    QRectF trackRect(switchLeft + trackMargin, switchTop + trackMargin,
+                     switchWidth - borderWidth, height - borderWidth);
     const qreal cornerRadius = trackRect.height() / 2.0;
 
     QPen trackPen(isEnabled() ? c_primaryColor : c_disabledColor, borderWidth);
@@ -1006,7 +1032,7 @@ void Switch::paintEvent(QPaintEvent* /*event*/)
     const qreal leftPos = trackRect.left() + 2.0;
     const qreal rightPos = trackRect.right() - outerDiameter - 2.0;
     const qreal xPos = isChecked() ? rightPos : leftPos;
-    const qreal yPos = (height - outerDiameter) / 2.0;
+    const qreal yPos = switchTop + (height - outerDiameter) / 2.0;
 
     QRectF outerCircleRect(xPos, yPos, outerDiameter, outerDiameter);
     QRectF innerCircleRect(
@@ -1025,4 +1051,14 @@ void Switch::paintEvent(QPaintEvent* /*event*/)
     painter.setPen(Qt::NoPen);
     painter.setBrush(isEnabled() ? (isChecked() ? c_secondaryColor : c_primaryColor) : c_disabledColor);
     painter.drawPath(donutPath);
+
+    if (!text().isEmpty()) {
+        const qreal labelLeft = isRightToLeft ? 0.0 : switchWidth + labelSpacing;
+        const qreal labelWidth = rect().width() - switchWidth - labelSpacing;
+        const QRect labelRect(qRound(labelLeft), 0, qMax(0, qRound(labelWidth)), rect().height());
+        const int alignment = QStyle::visualAlignment(option.direction,
+                                                       Qt::AlignLeft | Qt::AlignVCenter);
+        style()->drawItemText(&painter, labelRect, alignment, option.palette, isEnabled(),
+                              text(), QPalette::ButtonText);
+    }
 }

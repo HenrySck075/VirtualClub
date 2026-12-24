@@ -423,6 +423,7 @@ public:
         m_flowLayout(new FlowLayout(m_contentWidget)) {
     setFrameShape(QFrame::NoFrame);
     setWidgetResizable(true);
+    setAutoFillBackground(true);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setStyleSheet("QScrollArea {border: none; background-color: transparent;}");
     setAttribute(Qt::WA_StyledBackground);

@@ -35,7 +35,7 @@
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent), m_topLevelNavSfx(this), m_subLevelNavSfx(this) {
   setPageTitleBar("");
-  setMinimumSize(QSize(600,400));
+  setMinimumSize(QSize(640,400));
   resize(1140, 600); // Set default starting size (Width, Height)
 
   //m_currentBackgroundImage = getCurrentImage(m_settings.currentBackground);

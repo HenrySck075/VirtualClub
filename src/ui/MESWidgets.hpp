@@ -214,7 +214,9 @@ class Switch : public QCheckBox {
 public:
     explicit Switch(QWidget *parent = nullptr);
 
+    void setText(const QString &text);
     QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
 
 protected:
     void paintEvent(QPaintEvent *event) override;

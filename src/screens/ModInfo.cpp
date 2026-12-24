@@ -714,8 +714,8 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   auto* vfsActions = new QWidget(this);
   vfsActions->setStyleSheet("background: white");
   layout->addWidget(vfsActions);
-  auto* vfsActionsLayout = new QHBoxLayout(vfsActions);
-  vfsActionsLayout->setContentsMargins(4, 4, 4, 4);
+  auto* vfsActionsLayout = new FlowLayout(vfsActions);
+  contentLayout->setSpacing(8);
   vfsActionsLayout->setAlignment(Qt::AlignLeft);
 
   auto openMountDirButton = new Button(tr("Open virtual folder"),LucideIcons::folder_open_dot);
@@ -774,22 +774,13 @@ ModInfoScreen::ModInfoScreen(Router* router, QWidget* parent) : QWidget(parent),
   contentLayout2->setSpacing(8);
   contentLayout2->setAlignment(Qt::AlignTop);
 
-  auto addThing = [this, contentLayout2](const QString& name, QWidget* actionWidget) {
-    auto* tl = new QHBoxLayout();
-    tl->setAlignment(Qt::AlignLeft);
-    contentLayout2->addLayout(tl);
-
-    tl->addWidget(actionWidget);
-
-    auto* label = new QLabel(name.toStdString().c_str());
-    tl->addWidget(label);
-  };
-
   m_developerModeSwitch = new Switch();
-  addThing(tr("Developer Mode"), m_developerModeSwitch);
+  m_developerModeSwitch->setText(tr("Developer Mode"));
+  contentLayout2->addWidget(m_developerModeSwitch);
 
   m_forceRecompileSwitch = new Switch();
-  addThing(tr("Force Recompile .rpyc"), m_forceRecompileSwitch);
+  m_forceRecompileSwitch->setText(tr("Force Recompile .rpyc"));
+  contentLayout2->addWidget(m_forceRecompileSwitch);
 }
 
 void ModInfoScreen::updatePlaytimeLabel() {
