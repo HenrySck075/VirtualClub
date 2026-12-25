@@ -3,6 +3,10 @@ project(VirtualClub VERSION 0.1.7 LANGUAGES C CXX)
 # who tf uses modules here
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
+if(WIN32)
+  enable_language(RC)
+endif()
+
 include(GNUInstallDirs)
 
 if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -122,6 +126,25 @@ qt_add_executable(${PROJECT_NAME}
     ${SOURCES}
     #resources.qrc
 )
+
+if(WIN32)
+  set(APP_ICON_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  set(APP_ICON_ICO "${APP_ICON_GENERATED_DIR}/app-icon.ico")
+  set(APP_ICON_RC "${APP_ICON_GENERATED_DIR}/app-icon.rc")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${CMAKE_CURRENT_SOURCE_DIR}/resources/app-icon.png"
+      "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_app_icon.cmake"
+  )
+  execute_process(
+      COMMAND "${CMAKE_COMMAND}"
+          "-DAPP_ICON_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/resources/app-icon.png"
+          "-DAPP_ICON_OUTPUT=${APP_ICON_ICO}"
+          "-DAPP_ICON_RC_OUTPUT=${APP_ICON_RC}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_app_icon.cmake"
+      COMMAND_ERROR_IS_FATAL ANY
+  )
+  target_sources(${PROJECT_NAME} PRIVATE "${APP_ICON_RC}")
+endif()
 
 if(CMAKE_CROSSCOMPILING AND MINGW)
   target_link_libraries(${PROJECT_NAME} PRIVATE ${Python_LIBRARIES})

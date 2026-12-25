@@ -116,7 +116,7 @@ public:
   explicit OMIThumbnail(QUrl imageUrl, QSize displaySize, QNetworkAccessManager* networkManager, QWidget* parent = nullptr)
     : QWidget(parent), m_nm(networkManager) {
     setFixedSize(displaySize);
-    m_child = new ImageLoadingWidget(imageUrl, m_nm, this);
+    m_child = new ImageLoadingWidget(imageUrl, m_nm, "", this);
 
     updateChildRender();
   }

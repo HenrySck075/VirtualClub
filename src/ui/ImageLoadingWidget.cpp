@@ -17,8 +17,12 @@ ImageLoadingWidget::ImageLoadingWidget(const QUrl& imageUrl,
   m_container = new QStackedWidget(this);
   m_container->setGeometry(rect());
 
+  if (placeholderBackgroundColor.isEmpty()) {
+    placeholderBackgroundColor = "#dddddd";
+  }
+
   auto* placeholderWidget = new QWidget();
-  placeholderWidget->setStyleSheet(QString("background-color: ;").arg(placeholderBackgroundColor));
+  placeholderWidget->setStyleSheet(QString("background-color: %1;").arg(placeholderBackgroundColor));
   m_container->addWidget(placeholderWidget);
 
   auto* placeholderLayout = new QVBoxLayout(placeholderWidget);

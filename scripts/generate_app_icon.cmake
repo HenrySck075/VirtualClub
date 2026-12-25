@@ -1,0 +1,21 @@
+find_program(MAGICK_EXECUTABLE NAMES magick REQUIRED)
+
+get_filename_component(APP_ICON_OUTPUT_DIR "${APP_ICON_OUTPUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${APP_ICON_OUTPUT_DIR}")
+
+execute_process(
+    COMMAND "${MAGICK_EXECUTABLE}" "${APP_ICON_INPUT}"
+        -define "icon:auto-resize=256,128,64,48,32,16"
+        "${APP_ICON_OUTPUT}"
+    RESULT_VARIABLE MAGICK_RESULT
+    ERROR_VARIABLE MAGICK_ERROR
+)
+if(NOT MAGICK_RESULT EQUAL 0)
+    message(FATAL_ERROR "Could not generate Windows application icon: ${MAGICK_ERROR}")
+endif()
+
+file(TO_CMAKE_PATH "${APP_ICON_OUTPUT}" APP_ICON_OUTPUT_RC)
+string(REPLACE "\"" "\\\"" APP_ICON_OUTPUT_RC "${APP_ICON_OUTPUT_RC}")
+file(WRITE "${APP_ICON_RC_OUTPUT}"
+    "#define IDI_ICON1 101\nIDI_ICON1 ICON \"${APP_ICON_OUTPUT_RC}\"\n"
+)

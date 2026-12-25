@@ -993,7 +993,7 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
       previewLayout->setSpacing(0);
 
       auto* previewImage = new ImageLoadingWidget(imageUrls.first(), m_nm,
-                                                   previewButton);
+                                                   "", previewButton);
       previewImage->setAttribute(Qt::WA_TransparentForMouseEvents);
       previewLayout->addWidget(previewImage);
       imageRow->addWidget(previewButton);

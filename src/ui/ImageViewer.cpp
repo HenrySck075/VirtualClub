@@ -337,7 +337,7 @@ ImageViewer::ImageViewer(const QList<QUrl>& imageUrls, QWidget* parent)
   }
 
   for (int i = 0; i < m_imageUrls.size(); ++i) {
-    auto* image = new ImageLoadingWidget(m_imageUrls[i], m_networkManager, m_parkingArea);
+    auto* image = new ImageLoadingWidget(m_imageUrls[i], m_networkManager, "transparent", m_parkingArea);
     image->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_images.append(image);
     m_loadedPixmaps.append(QPixmap());
