@@ -30,9 +30,6 @@ if(NOT DEFINED MVC_VERSION)
   set(MVC_VERSION "${PROJECT_VERSION}")
 endif()
 
-if(NOT DEFINED MVC_CHANNEL)
-  set(MVC_CHANNEL "stable")
-endif()
 
 if(NOT DEFINED MVC_BUILD_ID)
   execute_process(
@@ -44,7 +41,7 @@ if(NOT DEFINED MVC_BUILD_ID)
 endif()
 
 # if build type is not release, ask git for the current commit hash and append it to the version string
-if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT DEFINED MVC_CHANNEL)
   find_package(Git REQUIRED)
   execute_process(
     COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
@@ -56,6 +53,9 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
   set(MVC_CHANNEL "local")
 endif()
 
+if(NOT DEFINED MVC_CHANNEL)
+  set(MVC_CHANNEL "stable")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
