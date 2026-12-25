@@ -986,7 +986,7 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
     iconsLayout->addWidget(icon);
   }
 
-  auto* title = new ClickableLabel(QString::fromStdString(folder.name), content);
+  auto* title = new ClickableLabel(QString::fromStdString(folder.name));
   title->setAlignment(Qt::AlignLeft);
   title->setCursor(Qt::PointingHandCursor);
   title->setToolTip(tr("Click to rename"));
@@ -994,32 +994,45 @@ void ModsScreen::showFolderPopup(const ModsIndex::ModFolder& folder,
       "QLabel { color: white; font-size: 12px; font-weight: 600; }");
   layout->addWidget(title);
 
+  auto* titleButLineEdit = new QLineEdit(QString::fromStdString(folder.name));
+  titleButLineEdit->setAlignment(Qt::AlignLeft);
+  titleButLineEdit->setStyleSheet(
+      "QLineEdit { color: white; font-size: 12px; font-weight: 600; background-color: transparent; border: none; padding: 0; }");
+
+  connect(titleButLineEdit, &QLineEdit::editingFinished, this, 
+    [this, folder, menu, layout, title, titleButLineEdit]{
+      auto name = titleButLineEdit->text().trimmed();
+      if (name.isEmpty() ||
+          name == QString::fromStdString(folder.name)) {
+        goto hideLineEdit;
+      }
+
+      if (!ModsIndex::get()->renameModFolder(folder.id,
+                                             name.toStdString())) {
+        Dialog::showActionDialog(
+            getMainWindow(), tr("Could not rename folder"),
+            tr("The folder name could not be saved."), QString(),
+            Dialog::Confirm);
+        goto hideLineEdit;
+      }
+
+      menu->close(); // uhm
+      rebuildModItems();
+      hideLineEdit:
+      layout->replaceWidget(titleButLineEdit, title);
+      titleButLineEdit->setParent(nullptr);
+      return;
+    }
+  );
+
   connect(title, &ClickableLabel::clicked, this,
-          [this, folder, menu]() {
-            bool accepted = false;
-            const QString name =
-                QInputDialog::getText(
-                    getMainWindow(), tr("Rename mod folder"),
-                    tr("Folder name:"), QLineEdit::Normal,
-                    QString::fromStdString(folder.name), &accepted)
-                    .trimmed();
-            if (!accepted || name.isEmpty() ||
-                name == QString::fromStdString(folder.name)) {
-              return;
-            }
-
-            if (!ModsIndex::get()->renameModFolder(folder.id,
-                                                   name.toStdString())) {
-              Dialog::showActionDialog(
-                  getMainWindow(), tr("Could not rename folder"),
-                  tr("The folder name could not be saved."), QString(),
-                  Dialog::Confirm);
-              return;
-            }
-
-            menu->close();
-            rebuildModItems();
-          });
+    [layout, title, titleButLineEdit]() {
+      layout->replaceWidget(title, titleButLineEdit);
+      title->setParent(nullptr);
+      titleButLineEdit->setFocus();
+      titleButLineEdit->selectAll();  
+    }
+  );
 
   menu->adjustSize();
   menu->move(folderIcon->mapToGlobal(QPoint(0, folderIcon->height())));

@@ -4,6 +4,8 @@
 #include <QApplication>
 #include <QPainterPath>
 #include <QCheckBox>
+#include <QWidget>
+#include <QLineEdit>
 #include <QStyleOptionButton>
 #include <QGraphicsEffect>
 #include <QGraphicsDropShadowEffect>
@@ -954,6 +956,50 @@ QFuture<void> Dialog::showContentDialog(QWidget* parent,
 
   dlg->show();
   return future;
+}
+
+QString Dialog::inputText(QWidget* parent, const QString& title, const QString& labelText,
+                          const QString& defaultValue, bool multiline) {
+  auto content = new QWidget();
+
+  QVBoxLayout* layout = new QVBoxLayout(content);
+  layout->setContentsMargins(16, 20, 25, 15);
+
+  QLabel* label = new QLabel(labelText);
+  label->setFont(QFont("Quicksand", 12, QFont::Normal));
+  label->setAlignment(Qt::AlignLeft);
+  layout->addWidget(label);
+
+  QLineEdit* lineEdit = new QLineEdit(defaultValue);
+  lineEdit->setFont(QFont("Quicksand", 12, QFont::Normal));
+  layout->addWidget(lineEdit);
+
+  QHBoxLayout* buttonLayout = new QHBoxLayout();
+  buttonLayout->setSpacing(8);
+  buttonLayout->setAlignment(Qt::AlignRight);
+  layout->addLayout(buttonLayout);
+
+  Button* btnOk = new Button("OK", content);
+  Button* btnCancel = new Button("Cancel", content);
+  buttonLayout->addWidget(btnCancel);
+  buttonLayout->addWidget(btnOk);
+
+  QString result = defaultValue;
+
+  connect(btnOk, &QPushButton::clicked, content, [lineEdit, content, &result]() {
+    result = lineEdit->text();
+    content->close();
+  });
+
+  connect(btnCancel, &QPushButton::clicked, content, [content]() {
+    content->close();
+  });
+
+  Dialog dlg(content, parent, {.title=title, .enterEffect=false});
+
+  dlg.exec();
+
+  return result;
 }
 
 void DialogContent::closeDialog() {

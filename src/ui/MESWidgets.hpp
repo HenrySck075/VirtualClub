@@ -151,6 +151,8 @@ public:
     static QFuture<void> showContentDialog(QWidget* parent,
                            DialogContent* content,
                            Options options = {});
+    static QString inputText(QWidget* parent, const QString& title, const QString& labelText,
+                          const QString& defaultValue, bool multiline);
 
 signals:
     void closed();
