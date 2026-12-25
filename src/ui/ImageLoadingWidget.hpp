@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPixmap>
 #include <QUrl>
 #include <QWidget>
 
@@ -13,6 +14,9 @@ public:
   explicit ImageLoadingWidget(const QUrl& imageUrl,
                               QNetworkAccessManager* networkManager,
                               QWidget* parent = nullptr);
+
+signals:
+  void imageLoaded(const QPixmap& pixmap);
 
 private:
   QStackedWidget* m_container = nullptr;

@@ -1,31 +1,263 @@
 #include "ImageViewer.hpp"
 
+#include "ImageLoadingWidget.hpp"
+
 #include <QApplication>
 #include <QCursor>
 #include <QFont>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QLabel>
 #include <QLinearGradient>
 #include <QMouseEvent>
+#include <QNetworkAccessManager>
 #include <QPainter>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QScreen>
 #include <QStyle>
+#include <QTimer>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <QWindow>
 
 #include "../consts.hpp"
 #include "../utils/LucideIcons.hpp"
 
-ImageViewer::ImageViewer(QWidget* content, QWidget* parent)
+class ImageViewerCanvas : public QScrollArea {
+public:
+  explicit ImageViewerCanvas(QWidget* parent = nullptr)
+      : QScrollArea(parent), m_host(new QWidget) {
+    setFrameShape(QFrame::NoFrame);
+    setWidgetResizable(false);
+    setAlignment(Qt::AlignCenter);
+    setBackgroundRole(QPalette::NoRole);
+    viewport()->setAutoFillBackground(false);
+    viewport()->setStyleSheet("background: transparent;");
+    m_host->setAttribute(Qt::WA_StyledBackground, true);
+    m_host->setStyleSheet("background: transparent;");
+    m_layout = new QVBoxLayout(m_host);
+    m_layout->setContentsMargins(0, 0, 0, 0);
+    m_layout->setSpacing(0);
+    setWidget(m_host);
+  }
+
+  void setImage(QWidget* image, const QSize& imageSize = {}) {
+    if (m_image == image) {
+      return;
+    }
+    if (m_image) {
+      m_layout->removeWidget(m_image);
+      m_image->hide();
+    }
+    m_image = image;
+    m_imageSize = imageSize;
+    if (m_image) {
+      m_image->setParent(m_host);
+      m_image->setAttribute(Qt::WA_TransparentForMouseEvents);
+      m_image->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+      m_layout->addWidget(m_image);
+      m_image->show();
+    }
+    resizeHost();
+  }
+
+  void setImageSize(const QSize& imageSize) {
+    m_imageSize = imageSize;
+    resizeHost();
+  }
+
+  QWidget* takeImage(QWidget* parent) {
+    if (!m_image) {
+      return nullptr;
+    }
+    m_layout->removeWidget(m_image);
+    m_image->hide();
+    m_image->setParent(parent);
+    QWidget* image = m_image;
+    m_image = nullptr;
+    return image;
+  }
+
+  void resetZoom() {
+    m_zoom = 1.0;
+    resizeHost();
+    horizontalScrollBar()->setValue(0);
+    verticalScrollBar()->setValue(0);
+    viewport()->unsetCursor();
+  }
+
+protected:
+  void resizeEvent(QResizeEvent* event) override {
+    QScrollArea::resizeEvent(event);
+    resizeHost();
+  }
+
+  bool viewportEvent(QEvent* event) override {
+    if (event->type() == QEvent::Wheel) {
+      auto* wheel = static_cast<QWheelEvent*>(event);
+      if (wheel->angleDelta().y() != 0) {
+        const qreal factor = wheel->angleDelta().y() > 0 ? 1.2 : 1.0 / 1.2;
+        zoomAt(wheel->position().toPoint(), factor);
+        wheel->accept();
+        return true;
+      }
+    } else if (event->type() == QEvent::MouseButtonDblClick) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() == Qt::LeftButton) {
+        resetZoom();
+        mouse->accept();
+        return true;
+      }
+    } else if (event->type() == QEvent::MouseButtonPress) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() == Qt::LeftButton && m_zoom > 1.0) {
+        m_panning = true;
+        m_lastPanPosition = mouse->position().toPoint();
+        viewport()->setCursor(Qt::ClosedHandCursor);
+        mouse->accept();
+        return true;
+      }
+    } else if (event->type() == QEvent::MouseMove && m_panning) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      const QPoint delta = mouse->position().toPoint() - m_lastPanPosition;
+      m_lastPanPosition = mouse->position().toPoint();
+      horizontalScrollBar()->setValue(horizontalScrollBar()->value() - delta.x());
+      verticalScrollBar()->setValue(verticalScrollBar()->value() - delta.y());
+      mouse->accept();
+      return true;
+    } else if (event->type() == QEvent::MouseButtonRelease && m_panning) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() == Qt::LeftButton) {
+        m_panning = false;
+        viewport()->setCursor(m_zoom > 1.0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+        mouse->accept();
+        return true;
+      }
+    }
+    return QScrollArea::viewportEvent(event);
+  }
+
+private:
+  void resizeHost() {
+    if (!m_host) {
+      return;
+    }
+    QSize imageSize = viewport()->size();
+    if (m_imageSize.isValid() && !m_imageSize.isEmpty()) {
+      imageSize = m_imageSize.scaled(imageSize, Qt::KeepAspectRatio);
+    }
+    m_host->resize(qMax(1, qRound(imageSize.width() * m_zoom)),
+                   qMax(1, qRound(imageSize.height() * m_zoom)));
+    if (!m_panning) {
+      viewport()->setCursor(m_zoom > 1.0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    }
+  }
+
+  void zoomAt(const QPoint& position, qreal factor) {
+    const qreal newZoom = qBound<qreal>(1.0, m_zoom * factor, 8.0);
+    if (qFuzzyCompare(newZoom, m_zoom)) {
+      return;
+    }
+
+    const qreal imageX = (horizontalScrollBar()->value() + position.x()) / m_zoom;
+    const qreal imageY = (verticalScrollBar()->value() + position.y()) / m_zoom;
+    m_zoom = newZoom;
+    resizeHost();
+    horizontalScrollBar()->setValue(qRound(imageX * m_zoom - position.x()));
+    verticalScrollBar()->setValue(qRound(imageY * m_zoom - position.y()));
+  }
+
+  QWidget* m_host = nullptr;
+  QVBoxLayout* m_layout = nullptr;
+  QWidget* m_image = nullptr;
+  QSize m_imageSize;
+  qreal m_zoom = 1.0;
+  bool m_panning = false;
+  QPoint m_lastPanPosition;
+};
+
+class ThumbnailTile : public QFrame {
+public:
+  explicit ThumbnailTile(std::function<void()> onClick, QWidget* parent = nullptr)
+      : QFrame(parent), m_onClick(std::move(onClick)) {
+    setFixedSize(72, 72);
+    m_layout = new QVBoxLayout(this);
+    m_layout->setContentsMargins(3, 3, 3, 3);
+    m_layout->setSpacing(0);
+  }
+
+  void clearContents(QWidget* parkingArea) {
+    while (QLayoutItem* item = m_layout->takeAt(0)) {
+      if (QWidget* widget = item->widget()) {
+        widget->hide();
+        if (qobject_cast<ImageLoadingWidget*>(widget)) {
+          widget->setParent(parkingArea);
+        } else {
+          delete widget;
+        }
+      }
+      delete item;
+    }
+  }
+
+  void showImageWidget(ImageLoadingWidget* image, QWidget* parkingArea) {
+    clearContents(parkingArea);
+    image->setParent(this);
+    image->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_layout->addWidget(image);
+    image->show();
+  }
+
+  void showPreview(const QPixmap& pixmap, QWidget* parkingArea) {
+    clearContents(parkingArea);
+    auto* preview = new QLabel(this);
+    preview->setAlignment(Qt::AlignCenter);
+    preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+    if (!pixmap.isNull()) {
+      preview->setPixmap(pixmap.scaled(QSize(64, 64), Qt::KeepAspectRatio,
+                                       Qt::SmoothTransformation));
+    } else {
+      preview->setText(QStringLiteral("..."));
+      preview->setStyleSheet("color: white; background: transparent;");
+    }
+    m_layout->addWidget(preview);
+  }
+
+  void setSelected(bool selected) {
+    setStyleSheet(selected
+        ? "QFrame { background: rgba(255,255,255,35); border: 2px solid white; border-radius: 6px; }"
+        : "QFrame { background: rgba(255,255,255,18); border: 2px solid transparent; border-radius: 6px; }"
+          "QFrame:hover { background: rgba(255,255,255,35); border: 2px solid rgba(255,255,255,120); }");
+  }
+
+  void mouseReleaseEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton && rect().contains(event->position().toPoint())) {
+      m_onClick();
+      event->accept();
+      return;
+    }
+    QFrame::mouseReleaseEvent(event);
+  }
+
+private:
+  QVBoxLayout* m_layout = nullptr;
+  std::function<void()> m_onClick;
+};
+
+ImageViewer::ImageViewer(const QList<QUrl>& imageUrls, QWidget* parent)
 #ifdef Q_OS_WIN
   : QDialog(parent, Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint)
 #else
   : QDialog(parent, Qt::FramelessWindowHint)
 #endif
-{
-  setWindowTitle(content->windowTitle());
-  setMinimumSize(450, 120);
+    , m_networkManager(new QNetworkAccessManager(this)),
+      m_imageUrls(imageUrls),
+      m_parkingArea(new QWidget(this)) {
+  setWindowTitle(tr("Image Viewer"));
+  setMinimumSize(928, 620);
   qApp->installEventFilter(this);
+  m_parkingArea->hide();
 
   auto* mainLayout = new QVBoxLayout(this);
   mainLayout->setContentsMargins(0, 0, 0, 0);
@@ -74,14 +306,59 @@ ImageViewer::ImageViewer(QWidget* content, QWidget* parent)
   closeButton->setStyleSheet(m_maximizeButton->styleSheet());
   connect(closeButton, &QToolButton::clicked, this, &QWidget::close);
   m_titleLayout->addWidget(closeButton);
-
 #ifdef Q_OS_WIN
   closeButton->hide();
 #endif
-
   mainLayout->addWidget(titleBar);
-  content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  mainLayout->addWidget(content);
+
+  m_canvas = new ImageViewerCanvas(this);
+  mainLayout->addWidget(m_canvas, 1);
+
+  m_thumbnailContainer = new QWidget(this);
+  m_thumbnailContainer->setStyleSheet("background: transparent;");
+  m_thumbnailLayout = new QHBoxLayout(m_thumbnailContainer);
+  m_thumbnailLayout->setContentsMargins(10, 0, 10, 12);
+  m_thumbnailLayout->setSpacing(8);
+  m_thumbnailLayout->setAlignment(Qt::AlignHCenter);
+  mainLayout->addWidget(m_thumbnailContainer);
+
+  for (int i = 0; i < MAX_VISIBLE_THUMBNAILS; ++i) {
+    auto* tile = new ThumbnailTile([this, i]() {
+      if (i < m_thumbnailTiles.size()) {
+        auto* currentTile = m_thumbnailTiles[i];
+        const int index = currentTile->property("imageIndex").toInt();
+        QTimer::singleShot(0, this, [this, index]() { setCurrentIndex(index); });
+      }
+    }, m_thumbnailContainer);
+    tile->hide();
+    m_thumbnailTiles.append(tile);
+    m_thumbnailLayout->addWidget(tile);
+  }
+
+  for (int i = 0; i < m_imageUrls.size(); ++i) {
+    auto* image = new ImageLoadingWidget(m_imageUrls[i], m_networkManager, m_parkingArea);
+    image->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_images.append(image);
+    m_loadedPixmaps.append(QPixmap());
+    connect(image, &ImageLoadingWidget::imageLoaded, this,
+            [this, i](const QPixmap& pixmap) {
+      m_loadedPixmaps[i] = pixmap;
+      if (i == m_currentIndex) {
+        m_canvas->setImageSize(pixmap.size());
+        updateCurrentThumbnail(pixmap);
+      }
+    });
+  }
+
+  if (m_images.isEmpty()) {
+    auto* emptyLabel = new QLabel(tr("No images to display"));
+    emptyLabel->setAlignment(Qt::AlignCenter);
+    emptyLabel->setStyleSheet("color: white; background: transparent;");
+    m_canvas->setImage(emptyLabel);
+    m_thumbnailContainer->hide();
+  } else {
+    setCurrentIndex(0);
+  }
 }
 
 void ImageViewer::paintEvent(QPaintEvent* /*event*/) {
@@ -98,7 +375,7 @@ void ImageViewer::paintEvent(QPaintEvent* /*event*/) {
   const qreal fadeHeight = height() * 0.95;
   int line = 1;
   for (qreal y = 0; y < fadeHeight; y += dotSize * 2) {
-    painter.setOpacity(0.45 * (1.0 - y / fadeHeight));
+    painter.setOpacity(0.2 * (1.0 - y / fadeHeight));
     for (qreal x = dotSize / 2.0 + ((line % 2 == 0) ? dotSize : 0);
          x < width(); x += dotSize * 2.5) {
       painter.drawEllipse(QPointF(x, y), dotSize / 2.0, dotSize / 2.0);
@@ -207,4 +484,60 @@ void ImageViewer::updateMaximizeButtonIcon() {
   const LucideIcon& icon = isMaximized() ? LucideIcons::minimize : LucideIcons::maximize;
   m_maximizeButton->setIcon(icon.pixmap({16, 16}, Qt::white));
   m_maximizeButton->setToolTip(isMaximized() ? tr("Restore") : tr("Maximize"));
+}
+
+void ImageViewer::setCurrentIndex(int index) {
+  if (index < 0 || index >= m_images.size() || index == m_currentIndex) {
+    return;
+  }
+
+  m_canvas->takeImage(m_parkingArea);
+  for (auto* tile : m_thumbnailTiles) {
+    tile->clearContents(m_parkingArea);
+  }
+
+  m_currentIndex = index;
+  m_canvas->resetZoom();
+  m_canvas->setImage(m_images[index], m_loadedPixmaps[index].size());
+  rebuildNavigation();
+}
+
+void ImageViewer::rebuildNavigation() {
+  const int count = m_images.size();
+  const int visibleCount = qMin(MAX_VISIBLE_THUMBNAILS, count);
+  const int start = qBound(0, m_currentIndex - MAX_VISIBLE_THUMBNAILS / 2,
+                           qMax(0, count - MAX_VISIBLE_THUMBNAILS));
+
+  for (int slot = 0; slot < MAX_VISIBLE_THUMBNAILS; ++slot) {
+    auto* tile = m_thumbnailTiles[slot];
+    if (slot >= visibleCount) {
+      tile->clearContents(m_parkingArea);
+      tile->hide();
+      tile->setProperty("imageIndex", -1);
+      continue;
+    }
+
+    const int index = start + slot;
+    tile->setProperty("imageIndex", index);
+    tile->setToolTip(m_imageUrls[index].fileName().isEmpty()
+                         ? m_imageUrls[index].toString()
+                         : m_imageUrls[index].fileName());
+    tile->setSelected(index == m_currentIndex);
+    if (index == m_currentIndex) {
+      tile->showPreview(m_loadedPixmaps[index], m_parkingArea);
+    } else {
+      tile->showImageWidget(m_images[index], m_parkingArea);
+    }
+    tile->show();
+  }
+}
+
+void ImageViewer::updateCurrentThumbnail(const QPixmap& pixmap) {
+  const int count = m_images.size();
+  const int start = qBound(0, m_currentIndex - MAX_VISIBLE_THUMBNAILS / 2,
+                           qMax(0, count - MAX_VISIBLE_THUMBNAILS));
+  const int slot = m_currentIndex - start;
+  if (slot >= 0 && slot < m_thumbnailTiles.size()) {
+    m_thumbnailTiles[slot]->showPreview(pixmap, m_parkingArea);
+  }
 }

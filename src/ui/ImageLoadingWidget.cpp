@@ -45,6 +45,7 @@ void ImageLoadingWidget::showEvent(QShowEvent* event) {
       pixmapWidget->setPixmap(pixmap);
       m_container->addWidget(pixmapWidget);
       m_container->setCurrentWidget(pixmapWidget);
+      emit imageLoaded(pixmap);
     };
     auto hideLoadingCircle = [this] {
       if (m_loadingCircle) {

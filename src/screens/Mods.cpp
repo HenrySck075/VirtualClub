@@ -571,6 +571,8 @@ public:
     m_flowLayout->setContentsMargins(0, 0, 0, 0);
     m_flowLayout->setSpacing(4);
     m_flowLayout->setAlignment(Qt::AlignLeft);
+    m_contentWidget->setObjectName("modsListContent");
+    m_contentWidget->setStyleSheet("#modsListContent {background-color: transparent;}");
   }
 
   ModIconGridContentWidget* contentWidget() const { return m_contentWidget; }

@@ -10,10 +10,12 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QFrame>
+#include <QImage>
 #include "ui/ElidedLabel.hpp"
 #include "ui/GradientBackground.hpp"
 #include "ui/IconButton.hpp"
 #include "ui/ImageLoadingWidget.hpp"
+#include "ui/ImageViewer.hpp"
 #include "ui/MESWidgets.hpp"
 #include "ui/ModIconPicker.hpp"
 #include "ui/PixmapWidget.hpp"
@@ -32,12 +34,14 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QRandomGenerator>
 #include <QSettings>
 #include <QtConcurrent/QtConcurrent>
 #include <QTimer>
 #include <QUrlQuery>
+#include <array>
 #include <functional>
 #include <utility>
 #include <algorithm>
@@ -71,6 +75,69 @@ void setOnlineDownloadButtonState(Button* button, bool downloaded,
   button->setText(downloaded ? downloadedText : downloadText);
   button->setLucideIcon(downloaded ? LucideIcons::check : LucideIcons::download);
   button->setEnabled(!downloaded);
+}
+
+QColor imageAccentColor(const QPixmap& pixmap) {
+  if (pixmap.isNull()) {
+    return c_secondaryColor;
+  }
+
+  const QImage sampled = pixmap.toImage().scaled(
+      QSize(48, 48), Qt::KeepAspectRatio, Qt::FastTransformation);
+  struct ColorBucket {
+    int red = 0;
+    int green = 0;
+    int blue = 0;
+    int count = 0;
+  };
+  std::array<ColorBucket, 24> hues{};
+  qint64 totalRed = 0;
+  qint64 totalGreen = 0;
+  qint64 totalBlue = 0;
+  int totalCount = 0;
+
+  for (int y = 0; y < sampled.height(); ++y) {
+    for (int x = 0; x < sampled.width(); ++x) {
+      const QColor color = sampled.pixelColor(x, y);
+      if (color.alpha() < 128) {
+        continue;
+      }
+
+      totalRed += color.red();
+      totalGreen += color.green();
+      totalBlue += color.blue();
+      ++totalCount;
+
+      int hue = 0;
+      int saturation = 0;
+      int value = 0;
+      color.getHsv(&hue, &saturation, &value);
+      if (hue < 0 || saturation < 60 || value < 40) {
+        continue;
+      }
+      auto& bucket = hues[static_cast<size_t>(hue * hues.size() / 360)];
+      bucket.red += color.red();
+      bucket.green += color.green();
+      bucket.blue += color.blue();
+      ++bucket.count;
+    }
+  }
+
+  const auto dominantHue = std::max_element(
+      hues.begin(), hues.end(),
+      [](const ColorBucket& left, const ColorBucket& right) {
+        return left.count < right.count;
+      });
+  if (dominantHue != hues.end() && dominantHue->count > 0) {
+    return QColor(dominantHue->red / dominantHue->count,
+                  dominantHue->green / dominantHue->count,
+                  dominantHue->blue / dominantHue->count);
+  }
+  if (totalCount > 0) {
+    return QColor(totalRed / totalCount, totalGreen / totalCount,
+                  totalBlue / totalCount);
+  }
+  return c_secondaryColor;
 }
 
 }
@@ -901,71 +968,71 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
 
 
 
-    std::vector<std::string> imageUrls;
+    QList<QUrl> imageUrls;
     if (!m_mod.imageUrl.empty()) {
-      imageUrls.push_back(m_mod.imageUrl);
+      imageUrls.append(QUrl::fromUserInput(QString::fromStdString(m_mod.imageUrl)));
     }
-    imageUrls.insert(imageUrls.end(), m_mod.screenshotImageUrls.begin(), m_mod.screenshotImageUrls.end());
-    if (imageUrls.empty()) {
-      imageUrls.emplace_back();
-    }
-
-    QSize imageCarouselSize = {500, 281};
-
-    auto* carouselLayout = new QHBoxLayout();
-    carouselLayout->setContentsMargins(0, 0, 0, 0);
-    carouselLayout->setSpacing(8);
-
-    auto* previousImageButton = new IconButton(LucideIcons::arrow_left, this);
-    auto* imageStack = new QStackedWidget(this);
-    imageStack->setFixedSize(imageCarouselSize);
-    std::vector<QWidget*> imageDots;
-    for (const auto& imageUrl : imageUrls) {
-      auto* image = new ImageLoadingWidget(QUrl::fromUserInput(QString::fromStdString(imageUrl)), m_nm, imageStack);
-      image->setFixedSize(imageCarouselSize);
-      imageStack->addWidget(image);
-
-      auto* dot = new QWidget(this);
-      dot->setFixedSize(8, 8);
-      imageDots.push_back(dot);
+    for (const auto& imageUrl : m_mod.screenshotImageUrls) {
+      imageUrls.append(QUrl::fromUserInput(QString::fromStdString(imageUrl)));
     }
 
-    auto* nextImageButton = new IconButton(LucideIcons::arrow_right, this);
-    carouselLayout->addWidget(previousImageButton);
-    carouselLayout->addWidget(imageStack);
-    carouselLayout->addWidget(nextImageButton);
-    scrollLayout->addLayout(carouselLayout);
+    if (!imageUrls.isEmpty()) {
+      auto* imageRow = new QHBoxLayout();
+      imageRow->setContentsMargins(0, 0, 0, 0);
+      imageRow->setSpacing(0);
+      imageRow->setAlignment(Qt::AlignHCenter);
 
-    auto* dotsLayout = new QHBoxLayout();
-    dotsLayout->setContentsMargins(0, 4, 0, 0);
-    dotsLayout->setSpacing(6);
-    dotsLayout->setAlignment(Qt::AlignCenter);
-    for (auto* dot : imageDots) {
-      dotsLayout->addWidget(dot);
-    }
-    scrollLayout->addLayout(dotsLayout);
+      auto* previewButton = new QPushButton(scrollContent);
+      previewButton->setFixedSize(500, 281);
+      previewButton->setCursor(Qt::PointingHandCursor);
+      previewButton->setStyleSheet(
+          "QPushButton { background: transparent; border: none; padding: 0; }"
+          "QPushButton:hover { background: transparent; }");
+      auto* previewLayout = new QVBoxLayout(previewButton);
+      previewLayout->setContentsMargins(0, 0, 0, 0);
+      previewLayout->setSpacing(0);
 
-    auto updateCarousel = [imageStack, imageDots, previousImageButton, nextImageButton]() {
-      const auto currentIndex = imageStack->currentIndex();
-      previousImageButton->setEnabled(currentIndex > 0);
-      nextImageButton->setEnabled(currentIndex + 1 < imageStack->count());
-      for (int i = 0; i < static_cast<int>(imageDots.size()); ++i) {
-        imageDots[i]->setStyleSheet(
-          i == currentIndex
-            ? "background-color: #ec50a3; border-radius: 4px;"
-            : "background-color: #d0d0d0; border-radius: 4px;"
-        );
+      auto* previewImage = new ImageLoadingWidget(imageUrls.first(), m_nm,
+                                                   previewButton);
+      previewImage->setAttribute(Qt::WA_TransparentForMouseEvents);
+      previewLayout->addWidget(previewImage);
+      imageRow->addWidget(previewButton);
+
+      if (imageUrls.size() > 1) {
+        auto* stackIndicator = new QWidget(scrollContent);
+        stackIndicator->setFixedSize(24, 281);
+        stackIndicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+        stackIndicator->setStyleSheet("background: transparent;");
+
+        auto* rearCard = new QFrame(stackIndicator);
+        rearCard->setGeometry(16, 22, 16, 237);
+        auto* frontCard = new QFrame(stackIndicator);
+        frontCard->setGeometry(0, 12, 16, 257);
+
+        const auto setAccentColor = [rearCard, frontCard](const QColor& color) {
+          rearCard->setStyleSheet(
+              QString("background-color: rgba(%1, %2, %3, 150);")
+                  .arg(color.red()).arg(color.green()).arg(color.blue()));
+          frontCard->setStyleSheet(
+              QString("background-color: rgba(%1, %2, %3, 220);")
+                  .arg(color.red()).arg(color.green()).arg(color.blue()));
+        };
+        setAccentColor(c_secondaryColor);
+        connect(previewImage, &ImageLoadingWidget::imageLoaded, this,
+                [setAccentColor](const QPixmap& pixmap) {
+          setAccentColor(imageAccentColor(pixmap));
+        });
+        imageRow->addWidget(stackIndicator);
       }
-    };
-    connect(previousImageButton, &QPushButton::clicked, this, [imageStack, updateCarousel]() {
-      imageStack->setCurrentIndex(imageStack->currentIndex() - 1);
-      updateCarousel();
-    });
-    connect(nextImageButton, &QPushButton::clicked, this, [imageStack, updateCarousel]() {
-      imageStack->setCurrentIndex(imageStack->currentIndex() + 1);
-      updateCarousel();
-    });
-    updateCarousel();
+
+      scrollLayout->addLayout(imageRow);
+      connect(previewButton, &QPushButton::clicked, this,
+              [imageUrls]() {
+        auto* viewer = new ImageViewer(imageUrls, getMainWindow());
+        viewer->setAttribute(Qt::WA_DeleteOnClose);
+        viewer->show();
+      });
+    }
 
     scrollLayout->addSpacing(12);
 
