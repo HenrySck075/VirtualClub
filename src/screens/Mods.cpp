@@ -909,7 +909,7 @@ void ModsScreen::createFolderFromSelection() {
 
   bool accepted = false;
   const QString name =
-      QInputDialog::getText(getMainWindow(), tr("Create mod folder"),
+      Dialog::inputText(getMainWindow(), tr("Create mod folder"),
                             tr("Folder name:"), QLineEdit::Normal, QString(),
                             &accepted)
           .trimmed();

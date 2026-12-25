@@ -21,6 +21,10 @@
 #include <QWheelEvent>
 #include <QWindow>
 
+#ifdef Q_OS_WIN
+#include "Win32WindowFrame.hpp"
+#endif
+
 #include "../consts.hpp"
 #include "../utils/LucideIcons.hpp"
 
@@ -247,7 +251,7 @@ private:
 
 ImageViewer::ImageViewer(const QList<QUrl>& imageUrls, QWidget* parent)
 #ifdef Q_OS_WIN
-  : QDialog(parent, Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint)
+  : QDialog(parent, Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint)
 #else
   : QDialog(parent, Qt::FramelessWindowHint)
 #endif
@@ -306,9 +310,6 @@ ImageViewer::ImageViewer(const QList<QUrl>& imageUrls, QWidget* parent)
   closeButton->setStyleSheet(m_maximizeButton->styleSheet());
   connect(closeButton, &QToolButton::clicked, this, &QWidget::close);
   m_titleLayout->addWidget(closeButton);
-#ifdef Q_OS_WIN
-  closeButton->hide();
-#endif
   mainLayout->addWidget(titleBar);
 
   m_canvas = new ImageViewerCanvas(this);
@@ -386,23 +387,19 @@ void ImageViewer::paintEvent(QPaintEvent* /*event*/) {
 
 void ImageViewer::showEvent(QShowEvent* event) {
   QDialog::showEvent(event);
-#ifdef Q_OS_WIN
-  if (QWindow* handle = windowHandle()) {
-    const auto updateTitleBarMargins = [this](const QMargins& safeAreaMargins) {
-      m_titleLayout->setContentsMargins(15 + safeAreaMargins.left(), 0,
-                                        15 + safeAreaMargins.right(), 0);
-    };
-    updateTitleBarMargins(handle->safeAreaMargins());
-    if (!m_safeAreaMarginsConnected) {
-      connect(handle, &QWindow::safeAreaMarginsChanged, this, updateTitleBarMargins);
-      m_safeAreaMarginsConnected = true;
-    }
-  }
-#endif
   if (!isMaximized()) {
     centerOnParentOrScreen();
   }
 }
+
+#ifdef Q_OS_WIN
+bool ImageViewer::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
+  if (Win32WindowFrame::handleNativeEvent(message, result)) {
+    return true;
+  }
+  return QDialog::nativeEvent(eventType, message, result);
+}
+#endif
 
 void ImageViewer::changeEvent(QEvent* event) {
   QDialog::changeEvent(event);

@@ -11,13 +11,14 @@
 
 ImageLoadingWidget::ImageLoadingWidget(const QUrl& imageUrl,
                                        QNetworkAccessManager* networkManager,
+                                       QString placeholderBackgroundColor,
                                        QWidget* parent)
     : QWidget(parent), m_nm(networkManager), m_imageUrl(imageUrl) {
   m_container = new QStackedWidget(this);
   m_container->setGeometry(rect());
 
   auto* placeholderWidget = new QWidget();
-  placeholderWidget->setStyleSheet("background-color: #dddddd;");
+  placeholderWidget->setStyleSheet(QString("background-color: ;").arg(placeholderBackgroundColor));
   m_container->addWidget(placeholderWidget);
 
   auto* placeholderLayout = new QVBoxLayout(placeholderWidget);

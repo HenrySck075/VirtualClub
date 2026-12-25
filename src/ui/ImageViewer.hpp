@@ -24,6 +24,9 @@ protected:
     void showEvent(QShowEvent* event) override;
     void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
+#endif
 
 private:
     void centerOnParentOrScreen();
@@ -47,9 +50,6 @@ private:
     QList<QPixmap> m_loadedPixmaps;
     QList<ThumbnailTile*> m_thumbnailTiles;
     int m_currentIndex = -1;
-#ifdef Q_OS_WIN
-    bool m_safeAreaMarginsConnected = false;
-#endif
 };
 
 #endif

@@ -5,7 +5,6 @@
 #include <QPainterPath>
 #include <QCheckBox>
 #include <QWidget>
-#include <QLineEdit>
 #include <QStyleOptionButton>
 #include <QGraphicsEffect>
 #include <QGraphicsDropShadowEffect>
@@ -14,6 +13,9 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QStyle>
+#ifdef Q_OS_WIN
+#include "Win32WindowFrame.hpp"
+#endif
 
 #include "../utils/EventFilters.hpp"
 #include "consts.hpp"
@@ -465,7 +467,7 @@ Dialog::Dialog(QWidget* content,
               QWidget* parent,
               Options options)
 #ifdef Q_OS_WIN
-  : QDialog(parent, Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint),
+  : QDialog(parent, Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint),
 #else
   : QDialog(parent, Qt::FramelessWindowHint),
 #endif
@@ -531,11 +533,7 @@ Dialog::Dialog(QWidget* content,
   });
   m_closeButton->installEventFilter(eventFilter);
   m_titleLayout->addWidget(m_closeButton);
-#ifdef Q_OS_WIN
-  m_closeButton->hide();
-#else
   m_closeButton->setVisible(m_allowClosing);
-#endif
 
   mainLayout->addWidget(titleBar);
 
@@ -596,7 +594,11 @@ bool Dialog::eventFilter(QObject* watched, QEvent* event) {
     auto* mouseEvent = static_cast<QMouseEvent*>(event);
     if (mouseEvent->button() == Qt::LeftButton) {
       auto* widget = qobject_cast<QWidget*>(watched);
-      if (m_noBlock && widget && (widget == this || isAncestorOf(widget)) &&
+      bool canResize = m_noBlock;
+#ifdef Q_OS_WIN
+      canResize = canResize || minimumSize() != maximumSize();
+#endif
+      if (canResize && widget && (widget == this || isAncestorOf(widget)) &&
           windowHandle()) {
         constexpr int resizeMargin = 8;
         const QPoint position = mapFromGlobal(mouseEvent->globalPosition().toPoint());
@@ -623,7 +625,11 @@ bool Dialog::eventFilter(QObject* watched, QEvent* event) {
         return false;
       }
 
-      if (m_noBlock && windowHandle()) {
+      bool canMove = m_noBlock;
+#ifdef Q_OS_WIN
+      canMove = true;
+#endif
+      if (canMove && windowHandle()) {
         windowHandle()->startSystemMove();
         return true;
       }
@@ -632,7 +638,11 @@ bool Dialog::eventFilter(QObject* watched, QEvent* event) {
     auto* mouseEvent = static_cast<QMouseEvent*>(event);
     auto* widget = qobject_cast<QWidget*>(watched);
     if (widget && (widget == this || isAncestorOf(widget)) && windowHandle()) {
-      if (!m_noBlock) {
+      bool canResize = m_noBlock;
+#ifdef Q_OS_WIN
+      canResize = canResize || minimumSize() != maximumSize();
+#endif
+      if (!canResize || isMaximized()) {
         windowHandle()->unsetCursor();
         return false;
       }
@@ -661,6 +671,15 @@ bool Dialog::eventFilter(QObject* watched, QEvent* event) {
   }
   return QDialog::eventFilter(watched, event);
 }
+
+#ifdef Q_OS_WIN
+bool Dialog::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
+  if (Win32WindowFrame::handleNativeEvent(message, result)) {
+    return true;
+  }
+  return QDialog::nativeEvent(eventType, message, result);
+}
+#endif
 
 inline QColor editColor(QColor base, float a) {
   base.setAlphaF(a);
@@ -743,19 +762,6 @@ void Dialog::paintEvent(QPaintEvent* /*event*/) {
 
 void Dialog::showEvent(QShowEvent* event) {
   QDialog::showEvent(event);
-#ifdef Q_OS_WIN
-  if (QWindow* handle = windowHandle()) {
-    const auto updateTitleBarMargins = [this](const QMargins& safeAreaMargins) {
-      m_titleLayout->setContentsMargins(15 + safeAreaMargins.left(), 0,
-                                        15 + safeAreaMargins.right(), 0);
-    };
-    updateTitleBarMargins(handle->safeAreaMargins());
-    if (!m_safeAreaMarginsConnected) {
-      connect(handle, &QWindow::safeAreaMarginsChanged, this, updateTitleBarMargins);
-      m_safeAreaMarginsConnected = true;
-    }
-  }
-#endif
   if (!m_noBlock) centerOnParentOrScreen();
   m_openSfx.play();
 }
@@ -958,48 +964,67 @@ QFuture<void> Dialog::showContentDialog(QWidget* parent,
   return future;
 }
 
-QString Dialog::inputText(QWidget* parent, const QString& title, const QString& labelText,
-                          const QString& defaultValue, bool multiline) {
-  auto content = new QWidget();
+QString Dialog::inputText(QWidget *parent, const QString &title, const QString &labelText,
+                           QLineEdit::EchoMode echo,
+                           const QString &text, bool *ok,
+                           Qt::InputMethodHints inputMethodHints) {
+  if (ok) {
+    *ok = false;
+  }
 
-  QVBoxLayout* layout = new QVBoxLayout(content);
+  auto *content = new QWidget();
+
+  auto *layout = new QVBoxLayout(content);
   layout->setContentsMargins(16, 20, 25, 15);
 
-  QLabel* label = new QLabel(labelText);
+  auto *label = new QLabel(labelText, content);
   label->setFont(QFont("Quicksand", 12, QFont::Normal));
   label->setAlignment(Qt::AlignLeft);
   layout->addWidget(label);
 
-  QLineEdit* lineEdit = new QLineEdit(defaultValue);
+  auto *lineEdit = new QLineEdit(text, content);
+  lineEdit->setInputMethodHints(inputMethodHints);
+  lineEdit->setEchoMode(echo);
   lineEdit->setFont(QFont("Quicksand", 12, QFont::Normal));
   layout->addWidget(lineEdit);
 
-  QHBoxLayout* buttonLayout = new QHBoxLayout();
+  auto *buttonLayout = new QHBoxLayout();
   buttonLayout->setSpacing(8);
   buttonLayout->setAlignment(Qt::AlignRight);
   layout->addLayout(buttonLayout);
 
-  Button* btnOk = new Button("OK", content);
-  Button* btnCancel = new Button("Cancel", content);
+  auto *btnOk = new Button("OK", content);
+  auto *btnCancel = new Button("Cancel", content);
   buttonLayout->addWidget(btnCancel);
   buttonLayout->addWidget(btnOk);
 
-  QString result = defaultValue;
+  Dialog dlg(content, parent, {.title = title, .enterEffect = false});
 
-  connect(btnOk, &QPushButton::clicked, content, [lineEdit, content, &result]() {
+  bool accepted = false;
+  QString result = text;
+
+  QObject::connect(btnOk, &QPushButton::clicked, &dlg, [&]() {
+    accepted = true;
     result = lineEdit->text();
-    content->close();
+    dlg.accept();
   });
 
-  connect(btnCancel, &QPushButton::clicked, content, [content]() {
-    content->close();
+  QObject::connect(btnCancel, &QPushButton::clicked, &dlg, [&]() {
+    dlg.reject();
   });
 
-  Dialog dlg(content, parent, {.title=title, .enterEffect=false});
+  if (dlg.exec() == QDialog::Accepted) {
+    accepted = true;
+  } else {
+    accepted = false;
+    result = text;
+  }
 
-  dlg.exec();
+  if (ok) {
+    *ok = accepted;
+  }
 
-  return result;
+  return accepted ? result : text;
 }
 
 void DialogContent::closeDialog() {

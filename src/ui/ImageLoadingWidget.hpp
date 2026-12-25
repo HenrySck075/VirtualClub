@@ -13,6 +13,7 @@ class ImageLoadingWidget : public QWidget {
 public:
   explicit ImageLoadingWidget(const QUrl& imageUrl,
                               QNetworkAccessManager* networkManager,
+                              QString placeholderBackgroundColor = "#dddddd",
                               QWidget* parent = nullptr);
 
 signals:

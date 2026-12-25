@@ -5,6 +5,7 @@ Some notable changes that you might be interested in.
 ## v0.1.7 - ???
 - Updated translation string for previous version's feature (oops)
 - Online mod's screenshots and images are now viewed through a dedicated "Image Viewer" window.
+- Dialogs now have window animations on Windows
 
 (details for v0.1.6 and all the way back can be inaccurate due to this changelog only manifested today)
 

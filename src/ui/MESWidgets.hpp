@@ -6,6 +6,7 @@
 #include <QPromise>
 #include <QPushButton>
 #include <QLabel>
+#include <QLineEdit>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QPaintEvent>
@@ -151,8 +152,10 @@ public:
     static QFuture<void> showContentDialog(QWidget* parent,
                            DialogContent* content,
                            Options options = {});
-    static QString inputText(QWidget* parent, const QString& title, const QString& labelText,
-                          const QString& defaultValue, bool multiline);
+    static QString inputText(QWidget *parent, const QString &title, const QString &label,
+                           QLineEdit::EchoMode echo = QLineEdit::Normal,
+                           const QString &text = QString(), bool *ok = nullptr,
+                           Qt::InputMethodHints inputMethodHints = Qt::ImhNone);
 
 signals:
     void closed();
@@ -171,6 +174,9 @@ protected:
     void reject() override;
 
     bool eventFilter(QObject* watched, QEvent* event) override;
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
+#endif
 
 public:
     void setAllowClosing(bool allowClosing);
@@ -198,9 +204,6 @@ private:
     DialogContent* m_content = nullptr;
     QLabel* m_closeButton = nullptr;
     QHBoxLayout* m_titleLayout = nullptr;
-#ifdef Q_OS_WIN
-    bool m_safeAreaMarginsConnected = false;
-#endif
     bool m_allowClosing = true;
 
     QVariantAnimation* m_closeAnimation = nullptr; 
