@@ -15,6 +15,7 @@
 #include <QNetworkRequest>
 #include <QNetworkDiskCache>
 #include <QStandardPaths>
+#include <QHash>
 
 #include <qmetaobject.h>
 #include <random>
@@ -220,9 +221,27 @@ QNetworkAccessManager* createNetworkAccessManager(QObject *context) {
 
 
 QFuture<QByteArray> fetchUrlAsync(QNetworkAccessManager* manager, const QUrl& url) {
-  
+  using UrlFutures = QHash<QUrl, QFuture<QByteArray>>;
+  static QHash<QNetworkAccessManager*, UrlFutures> inFlightRequests;
+
+  auto managerRequests = inFlightRequests.find(manager);
+  const bool managerWasTracked = managerRequests != inFlightRequests.end();
+  if (managerWasTracked) {
+    auto request = managerRequests->constFind(url);
+    if (request != managerRequests->cend()) {
+      return request.value();
+    }
+  }
+
   auto promise = std::make_shared<QPromise<QByteArray>>();
   QFuture<QByteArray> future = promise->future();
+  inFlightRequests[manager].insert(url, future);
+
+  if (!managerWasTracked) {
+    QObject::connect(manager, &QObject::destroyed, [manager]() {
+      inFlightRequests.remove(manager);
+    });
+  }
 
   QNetworkRequest request(url);
   request.setHeader(
@@ -231,7 +250,7 @@ QFuture<QByteArray> fetchUrlAsync(QNetworkAccessManager* manager, const QUrl& ur
   );
   QNetworkReply* reply = manager->get(request);
 
-  QObject::connect(reply, &QNetworkReply::finished, [url, reply, promise]() {
+  QObject::connect(reply, &QNetworkReply::finished, [manager, url, reply, promise]() {
     promise->start();
     if (reply->error() == QNetworkReply::NoError) {
       QByteArray data = reply->readAll();
@@ -242,6 +261,14 @@ QFuture<QByteArray> fetchUrlAsync(QNetworkAccessManager* manager, const QUrl& ur
       promise->setException(network_error(reply->error(), url.toString()));
     }
     promise->finish();
+
+    auto managerRequests = inFlightRequests.find(manager);
+    if (managerRequests != inFlightRequests.end()) {
+      managerRequests->remove(url);
+      if (managerRequests->isEmpty()) {
+        inFlightRequests.erase(managerRequests);
+      }
+    }
     
     reply->deleteLater();
   });

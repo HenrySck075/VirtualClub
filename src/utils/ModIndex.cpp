@@ -346,6 +346,7 @@ bool ModsIndex::moveLayoutItem(const LayoutItem& item, const LayoutItem& target,
       std::distance(m_layoutOrder.begin(), itemIt));
   const auto targetIndex = static_cast<std::size_t>(
       std::distance(m_layoutOrder.begin(), targetIt));
+  const auto itemToMove = *itemIt;
   std::size_t destinationIndex = targetIndex + (insertAfter ? 1 : 0);
   if (sourceIndex < destinationIndex)
     --destinationIndex;
@@ -357,7 +358,7 @@ bool ModsIndex::moveLayoutItem(const LayoutItem& item, const LayoutItem& target,
                       static_cast<std::ptrdiff_t>(sourceIndex));
   m_layoutOrder.insert(
       m_layoutOrder.begin() + static_cast<std::ptrdiff_t>(destinationIndex),
-      item);
+      itemToMove);
   if (saveToStore())
     return true;
 

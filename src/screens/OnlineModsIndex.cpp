@@ -113,7 +113,7 @@ public:
   /*
    * @params displaySize image display size (including padding for the hover border)
    */
-  explicit OMIThumbnail(QString imageUrl, QSize displaySize, QNetworkAccessManager* networkManager, QWidget* parent = nullptr)
+  explicit OMIThumbnail(QUrl imageUrl, QSize displaySize, QNetworkAccessManager* networkManager, QWidget* parent = nullptr)
     : QWidget(parent), m_nm(networkManager) {
     setFixedSize(displaySize);
     m_child = new ImageLoadingWidget(imageUrl, m_nm, this);
@@ -142,7 +142,7 @@ public:
     layout->setAlignment(Qt::AlignTop);
 
     // OMIThumbnail (16:9 ratio), title and author
-    m_thumbnail = new OMIThumbnail(QString::fromStdString(m_mod.imageUrl), QSize(250, 140), m_nm, this);
+    m_thumbnail = new OMIThumbnail(QUrl::fromUserInput(QString::fromStdString(m_mod.imageUrl)), QSize(250, 140), m_nm, this);
     layout->addWidget(m_thumbnail);
 
     auto* titleLabel = new ElidedLabel(QString::fromStdString(m_mod.name), this);

@@ -83,6 +83,7 @@ namespace LucideIcons {
     download,
     eject,
     file_symlink,
+    flask_conical,
     folder,
     folder_open_dot,
     folder_pen,
@@ -95,6 +96,8 @@ namespace LucideIcons {
     library,
     link,
     loader_circle,
+    maximize,
+    minimize,
     pen,
     play,
     plus,
@@ -107,6 +110,8 @@ namespace LucideIcons {
     users,
     x,
   );
+
+  // minimize is actually used for "exit fullscreen" 
 
   LI_DefineAlias(check, done, completed, finished, okay, ok, enabled);
   LI_DefineAlias(database_backup, restore);

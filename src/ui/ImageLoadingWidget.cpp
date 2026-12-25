@@ -5,10 +5,11 @@
 #include "utils/utils.hpp"
 
 #include <QNetworkAccessManager>
+#include <QPixmap>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
-ImageLoadingWidget::ImageLoadingWidget(const QString& imageUrl,
+ImageLoadingWidget::ImageLoadingWidget(const QUrl& imageUrl,
                                        QNetworkAccessManager* networkManager,
                                        QWidget* parent)
     : QWidget(parent), m_nm(networkManager), m_imageUrl(imageUrl) {
@@ -39,28 +40,43 @@ void ImageLoadingWidget::showEvent(QShowEvent* event) {
   QWidget::showEvent(event);
   if (!m_imageUrl.isEmpty() && !m_requestMade) {
     m_requestMade = true;
-    fetchUrlAsync(m_nm, QUrl(m_imageUrl))
-      .then(this, [this](QByteArray data) {
+    auto showPixmap = [this](const QPixmap& pixmap) {
+      auto* pixmapWidget = new PixmapWidget(this);
+      pixmapWidget->setPixmap(pixmap);
+      m_container->addWidget(pixmapWidget);
+      m_container->setCurrentWidget(pixmapWidget);
+    };
+    auto hideLoadingCircle = [this] {
+      if (m_loadingCircle) {
+        m_loadingCircle->deleteLater();
+        m_loadingCircle = nullptr;
+      }
+    };
+
+    if (m_imageUrl.isLocalFile()) {
+      QPixmap pixmap(m_imageUrl.toLocalFile());
+      if (!pixmap.isNull()) {
+        showPixmap(pixmap);
+      } else {
+        qWarning("Failed to load image from local file.");
+        hideLoadingCircle();
+      }
+      return;
+    }
+
+    fetchUrlAsync(m_nm, m_imageUrl)
+      .then(this, [this, showPixmap, hideLoadingCircle](QByteArray data) {
         QPixmap pixmap;
         if (pixmap.loadFromData(data)) {
-          auto* pixmapWidget = new PixmapWidget(this);
-          pixmapWidget->setPixmap(pixmap);
-          m_container->addWidget(pixmapWidget);
-          m_container->setCurrentWidget(pixmapWidget);
+          showPixmap(pixmap);
         } else {
           qWarning("Failed to load image from data.");
-          if (m_loadingCircle) {
-            m_loadingCircle->deleteLater();
-            m_loadingCircle = nullptr;
-          }
+          hideLoadingCircle();
         }
       })
-      .onFailed(this, [this](const std::exception& exception) {
+      .onFailed(this, [hideLoadingCircle](const std::exception& exception) {
         qWarning("Failed to fetch image: %s", exception.what());
-        if (m_loadingCircle) {
-          m_loadingCircle->deleteLater();
-          m_loadingCircle = nullptr;
-        }
+        hideLoadingCircle();
       });
   }
 }

@@ -59,6 +59,12 @@ void ModIndexTests::deserializesAndPersistsMods() {
   QVERIFY_THROWS_EXCEPTION(std::runtime_error, index.getModByID("test-id"));
 }
 
+QDebug operator<<(QDebug dbg, const ModsIndex::LayoutItem& item) {
+  dbg.nospace() << "LayoutItem(" << (item.type == ModsIndex::LayoutItem::Type::Mod ? "Mod" : "Folder")
+                << ", " << QString::fromStdString(item.id) << ")";
+  return dbg.space();
+}
+
 void ModIndexTests::migratesLegacyModOrder() {
   QTemporaryDir temp;
   QVERIFY(temp.isValid());

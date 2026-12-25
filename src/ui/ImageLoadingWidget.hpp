@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QUrl>
 #include <QWidget>
 
 class QNetworkAccessManager;
@@ -9,7 +10,7 @@ class LoadingCircle;
 class ImageLoadingWidget : public QWidget {
   Q_OBJECT
 public:
-  explicit ImageLoadingWidget(const QString& imageUrl,
+  explicit ImageLoadingWidget(const QUrl& imageUrl,
                               QNetworkAccessManager* networkManager,
                               QWidget* parent = nullptr);
 
@@ -18,7 +19,7 @@ private:
   QNetworkAccessManager* m_nm = nullptr; 
   LoadingCircle* m_loadingCircle = nullptr;
 
-  QString m_imageUrl;
+  QUrl m_imageUrl;
   bool m_requestMade = false;
 protected:
   void resizeEvent(QResizeEvent* event) override;

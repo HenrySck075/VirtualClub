@@ -921,7 +921,7 @@ OnlineModInfoScreen::OnlineModInfoScreen(Router* router, OnlineMod mod,
     imageStack->setFixedSize(imageCarouselSize);
     std::vector<QWidget*> imageDots;
     for (const auto& imageUrl : imageUrls) {
-      auto* image = new ImageLoadingWidget(QString::fromStdString(imageUrl), m_nm, imageStack);
+      auto* image = new ImageLoadingWidget(QUrl::fromUserInput(QString::fromStdString(imageUrl)), m_nm, imageStack);
       image->setFixedSize(imageCarouselSize);
       imageStack->addWidget(image);
 
